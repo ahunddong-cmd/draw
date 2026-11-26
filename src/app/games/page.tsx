@@ -16,6 +16,11 @@ const GAMES = [
     title: "OX 퀴즈",
     description: "문제를 보고 O 또는 X로 정답을 맞히는 이벤트",
   },
+  {
+    href: "/random-box",
+    title: "랜덤박스",
+    description: "박스를 열어 등록된 굿즈를 바로 받아가는 이벤트",
+  },
 ];
 
 export default function GamesPage() {
@@ -48,7 +53,7 @@ export default function GamesPage() {
       <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col items-center justify-center gap-8 px-6 py-10">
         <h1 className="text-2xl font-bold text-white">진행할 게임을 선택해주세요</h1>
 
-        <div className="grid w-full gap-4 sm:grid-cols-2">
+        <div className="grid w-full gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {GAMES.map((game) => (
             <Link
               key={game.href}
