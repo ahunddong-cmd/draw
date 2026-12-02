@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import Fireworks from "@/components/Fireworks";
 
 type Props = {
@@ -10,6 +11,11 @@ type Props = {
 
 // 랜덤박스는 꽝이 없어 항상 당첨이므로, 등수 개념 없이 굿즈 이름·이미지만 보여준다.
 export default function RandomBoxResultModal({ prizeName, imageUrl, onClose }: Props) {
+  useEffect(() => {
+    // 당첨 굿즈 이미지가 뜨는 순간 "대박이네요" 효과음을 재생한다.
+    new Audio("/random-box-win.m4a").play().catch(() => {});
+  }, []);
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6"
