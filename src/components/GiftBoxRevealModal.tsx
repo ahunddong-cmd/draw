@@ -7,6 +7,8 @@ type Props = {
   number: number;
   onConfirm: () => void;
   onCancel: () => void;
+  // 지정하면 기본 "펑" 합성음 대신 이 음원 파일을 재생한다. (예: 랜덤박스의 전용 효과음)
+  openSoundUrl?: string;
 };
 
 type Phase = "idle" | "shaking" | "open";
@@ -16,7 +18,7 @@ type Phase = "idle" | "shaking" | "open";
 const SHAKE_MS = 400;
 const OPEN_HOLD_MS = 500;
 
-export default function GiftBoxRevealModal({ number, onConfirm, onCancel }: Props) {
+export default function GiftBoxRevealModal({ number, onConfirm, onCancel, openSoundUrl }: Props) {
   const [phase, setPhase] = useState<Phase>("idle");
 
   function handleYes() {
@@ -24,7 +26,12 @@ export default function GiftBoxRevealModal({ number, onConfirm, onCancel }: Prop
     setPhase("shaking");
     setTimeout(() => {
       setPhase("open");
-      playBoxOpenPopSound(); // 열린 이미지로 바뀌는 순간에 맞춰 "펑" 효과음을 재생한다.
+      // 열린 이미지로 바뀌는 순간에 맞춰 효과음을 재생한다. 전용 음원이 없으면 합성 "펑" 소리로 대체한다.
+      if (openSoundUrl) {
+        new Audio(openSoundUrl).play().catch(() => {});
+      } else {
+        playBoxOpenPopSound();
+      }
       setTimeout(onConfirm, OPEN_HOLD_MS);
     }, SHAKE_MS);
   }

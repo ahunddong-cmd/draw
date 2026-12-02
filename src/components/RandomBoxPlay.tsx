@@ -110,6 +110,7 @@ export default function RandomBoxPlay({ board, prizes, onReveal, onReset }: Prop
           number={pendingCell.id + 1}
           onConfirm={handleGiftBoxConfirm}
           onCancel={() => setPendingCell(null)}
+          openSoundUrl="/random-box-open.m4a"
         />
       )}
 
