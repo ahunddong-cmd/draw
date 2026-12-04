@@ -113,3 +113,55 @@ body {
     opacity: 0;
   }
 }
+
+/* 코인 시세판: 현재가가 바뀐 순간 상승은 빨강, 하락은 파랑 배경으로 잠깐 번쩍인다 */
+@keyframes price-flash-up {
+  0% {
+    background-color: rgba(247, 84, 103, 0.45);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+@keyframes price-flash-down {
+  0% {
+    background-color: rgba(77, 159, 255, 0.45);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+.price-flash-up {
+  animation: price-flash-up 0.7s ease-out;
+}
+.price-flash-down {
+  animation: price-flash-down 0.7s ease-out;
+}
+
+/* 코인 시세판 하단 뉴스 속보: 두 벌 이어 붙인 내용을 절반만큼 흘려 끊김 없이 반복한다 */
+@keyframes news-marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+.news-marquee {
+  animation: news-marquee linear infinite;
+}
+
+/* 코인 시세판 이벤트 배너가 바뀔 때 부드럽게 나타난다 */
+@keyframes event-fade-in {
+  from {
+    opacity: 0;
+    transform: scale(1.03);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.event-fade-in {
+  animation: event-fade-in 0.6s ease-out;
+}

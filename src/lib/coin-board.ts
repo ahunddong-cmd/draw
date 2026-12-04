@@ -1,0 +1,191 @@
+// 빗썸 공개 시세 API(v1). 인증이 필요 없고 CORS를 허용하므로 브라우저에서 바로 호출한다.
+const API_BASE = "https://api.bithumb.com/v1";
+
+// 현황판 구성 (빗썸라운지 강남점 시세판과 동일한 배치)
+// - 메인: 왼쪽 위 큰 차트 1개
+// - 차트 카드: 메인 아래 6개
+// - 목록: 오른쪽 7개
+export const MAIN_COIN = "KRW-BTC";
+export const CHART_COINS = ["KRW-ETH", "KRW-BNB", "KRW-XRP", "KRW-TRX", "KRW-SOL", "KRW-DOGE"];
+export const LIST_COINS = [
+  "KRW-USDT",
+  "KRW-WLD",
+  "KRW-ADA",
+  "KRW-PENGU",
+  "KRW-SHIB",
+  "KRW-PEPE",
+  "KRW-XLM",
+];
+export const BOARD_COINS = [MAIN_COIN, ...CHART_COINS, ...LIST_COINS];
+
+export type CoinTicker = {
+  market: string;
+  symbol: string; // 예: "BTC"
+  koreanName: string;
+  price: number;
+  changeRate: number; // 전일 종가 대비 등락률 (부호 포함, 0.0145 = 1.45%)
+  changePrice: number; // 전일 종가 대비 등락폭 (부호 포함)
+  high: number;
+  low: number;
+  tradeAmount24h: number; // 24시간 누적 거래대금 (원)
+};
+
+export type Candle = {
+  time: string; // KST 기준 "YYYY-MM-DD"
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number; // 거래대금 (원)
+};
+
+type RawMarket = { market: string; korean_name: string };
+
+type RawTicker = {
+  market: string;
+  trade_price: number;
+  signed_change_rate: number;
+  signed_change_price: number;
+  high_price: number;
+  low_price: number;
+  acc_trade_price_24h: number;
+};
+
+type RawCandle = {
+  candle_date_time_kst: string;
+  opening_price: number;
+  high_price: number;
+  low_price: number;
+  trade_price: number;
+  candle_acc_trade_price: number;
+};
+
+async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, { signal, cache: "no-store" });
+  if (!res.ok) throw new Error(`빗썸 API 오류 (${res.status}) ${path}`);
+  return (await res.json()) as T;
+}
+
+// 원화 마켓의 한글 이름표. 이름은 거의 바뀌지 않으므로 처음 한 번만 불러온다.
+export async function fetchKoreanNames(signal?: AbortSignal): Promise<Map<string, string>> {
+  const data = await getJson<RawMarket[]>("/market/all?isDetails=false", signal);
+  return new Map(data.map((m) => [m.market, m.korean_name]));
+}
+
+export async function fetchTickers(
+  markets: string[],
+  names: Map<string, string>,
+  signal?: AbortSignal,
+): Promise<CoinTicker[]> {
+  const data = await getJson<RawTicker[]>(`/ticker?markets=${markets.join(",")}`, signal);
+  return data.map((t) => ({
+    market: t.market,
+    symbol: t.market.replace("KRW-", ""),
+    koreanName: names.get(t.market) ?? t.market.replace("KRW-", ""),
+    price: t.trade_price,
+    changeRate: t.signed_change_rate,
+    changePrice: t.signed_change_price,
+    high: t.high_price,
+    low: t.low_price,
+    tradeAmount24h: t.acc_trade_price_24h,
+  }));
+}
+
+// 일봉 캔들. API는 최신순으로 주므로 차트에 쓰기 좋게 과거→현재 순으로 뒤집는다.
+export async function fetchDailyCandles(
+  market: string,
+  count: number,
+  signal?: AbortSignal,
+): Promise<Candle[]> {
+  const data = await getJson<RawCandle[]>(`/candles/days?market=${market}&count=${count}`, signal);
+  return data
+    .map((c) => ({
+      time: c.candle_date_time_kst.slice(0, 10),
+      open: c.opening_price,
+      high: c.high_price,
+      low: c.low_price,
+      close: c.trade_price,
+      volume: c.candle_acc_trade_price,
+    }))
+    .reverse();
+}
+
+// 단순 이동평균. 기간이 모자란 앞부분은 null로 두어 선을 그리지 않는다.
+export function movingAverage(candles: Candle[], period: number): (number | null)[] {
+  let sum = 0;
+  return candles.map((c, i) => {
+    sum += c.close;
+    if (i >= period) sum -= candles[i - period].close;
+    return i >= period - 1 ? sum / period : null;
+  });
+}
+
+// 원화 가격 표시. 가격이 낮은 코인은 소수점까지 보여줘야 움직임이 보인다.
+export function formatKrwPrice(price: number): string {
+  const abs = Math.abs(price);
+  if (abs >= 100) return Math.round(price).toLocaleString("ko-KR");
+  if (abs >= 1) return price.toLocaleString("ko-KR", { maximumFractionDigits: 2 });
+  if (abs >= 0.01) return price.toLocaleString("ko-KR", { maximumFractionDigits: 4 });
+  return price.toLocaleString("ko-KR", { maximumSignificantDigits: 4 });
+}
+
+export function formatChangeRate(rate: number): string {
+  return `${rate > 0 ? "+" : ""}${(rate * 100).toFixed(2)}%`;
+}
+
+export function formatSignedPrice(value: number): string {
+  const sign = value > 0 ? "+" : value < 0 ? "-" : "";
+  return `${sign}${formatKrwPrice(Math.abs(value))}`;
+}
+
+// 상승/하락에 따른 색 (국내 거래소 관례: 상승 빨강, 하락 파랑)
+export function changeColor(value: number): string {
+  if (value > 0) return "text-[#f75467]";
+  if (value < 0) return "text-[#4d9fff]";
+  return "text-slate-300";
+}
+
+export function changeArrow(value: number): string {
+  if (value > 0) return "▲";
+  if (value < 0) return "▼";
+  return "-";
+}
+
+// ───────── 뉴스 속보 / 빗썸 이벤트 ─────────
+
+export type NewsItem = {
+  title: string;
+  source: string; // 매체명
+  link: string;
+  publishedAt: string; // ISO 시각
+};
+
+export type BoardEvent = {
+  id: string;
+  title: string; // 예: "신규 가입 웰컴 이벤트"
+  description: string; // 한두 줄 안내 문구
+  period: string; // 예: "12.01 ~ 12.31"
+  imageUrl: string | null; // 배너 이미지 (선택)
+};
+
+export const MAX_BOARD_EVENTS = 10;
+
+export function createEmptyEvent(): BoardEvent {
+  return {
+    id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+    title: "",
+    description: "",
+    period: "",
+    imageUrl: null,
+  };
+}
+
+// "3분 전", "2시간 전"처럼 속보가 얼마나 최근인지 보여준다.
+export function formatRelativeTime(iso: string, now: number): string {
+  const diffMinutes = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60000));
+  if (diffMinutes < 1) return "방금";
+  if (diffMinutes < 60) return `${diffMinutes}분 전`;
+  const diffHours = Math.floor(diffMinutes / 60);
+  if (diffHours < 24) return `${diffHours}시간 전`;
+  return `${Math.floor(diffHours / 24)}일 전`;
+}
