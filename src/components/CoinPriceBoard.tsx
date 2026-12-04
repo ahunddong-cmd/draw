@@ -635,12 +635,12 @@ function BrandClock({ now, isOffline }: { now: number; isOffline: boolean }) {
         </span>
         <span className="font-mono text-[72px] font-bold leading-none">{timeText}</span>
       </div>
-      {/* 어두운 배경용 로고(흰 글씨)라 흰 상자 없이 시세판 배경 위에 바로 놓는다 */}
+      {/* 어두운 배경용 크리스마스 로고(흰 글씨, 산타 모자·눈)라 흰 상자 없이 시세판 배경 위에 바로 놓는다 */}
       <Image
-        src="/bithumb-logo-dark-bg.webp"
+        src="/bithumb-logo-christmas.webp"
         alt="빗썸"
-        width={2000}
-        height={802}
+        width={1981}
+        height={793}
         priority
         className="h-32 w-auto"
       />
