@@ -623,8 +623,8 @@ function PressTicker({ items }: { items: PressItem[] }) {
 
   return (
     <div className="flex h-[64px] shrink-0 items-center overflow-hidden rounded-xl bg-[#141416]">
-      <span className="flex h-full shrink-0 items-center bg-[#f37321] px-5 text-[26px] font-bold">
-        빗썸 보도자료
+      <span className="flex h-full shrink-0 items-center bg-[#e11d48] px-5 text-[26px] font-bold">
+        보도자료
       </span>
       <div className="relative min-w-0 flex-1 overflow-hidden">
         {items.length === 0 ? (
