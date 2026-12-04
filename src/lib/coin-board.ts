@@ -72,6 +72,44 @@ export async function fetchKoreanNames(signal?: AbortSignal): Promise<Map<string
   return new Map(data.map((m) => [m.market, m.korean_name]));
 }
 
+export type NewListing = {
+  market: string;
+  listedAt: string; // 첫 거래일 (KST, "YYYY-MM-DD")
+};
+
+// 빗썸 API는 상장일을 따로 주지 않는다. 대신 마켓 목록이 대체로 상장 순서(오래된 것 먼저)라서
+// 목록 끝쪽 후보들의 "첫 일봉 날짜"를 상장일로 보고, 최근 것부터 골라낸다.
+// (재상장 코인 때문에 목록 순서가 완전히 정확하진 않아 후보를 넉넉히 본다.)
+const NEW_LISTING_CANDIDATES = 30;
+const CANDLE_HISTORY_LIMIT = 200; // 일봉 1회 최대 조회 수. 이만큼 꽉 차면 오래된 코인으로 본다.
+
+export async function fetchNewListings(
+  names: Map<string, string>,
+  limit: number,
+  signal?: AbortSignal,
+): Promise<NewListing[]> {
+  const candidates = [...names.keys()]
+    .filter((m) => m.startsWith("KRW-"))
+    .slice(-NEW_LISTING_CANDIDATES);
+
+  const results = await Promise.allSettled(
+    candidates.map(async (market) => {
+      const candles = await getJson<RawCandle[]>(
+        `/candles/days?market=${market}&count=${CANDLE_HISTORY_LIMIT}`,
+        signal,
+      );
+      if (candles.length === 0 || candles.length >= CANDLE_HISTORY_LIMIT) return null;
+      // 최신순으로 오므로 마지막 캔들이 첫 거래일이다.
+      return { market, listedAt: candles[candles.length - 1].candle_date_time_kst.slice(0, 10) };
+    }),
+  );
+
+  return results
+    .flatMap((r) => (r.status === "fulfilled" && r.value ? [r.value] : []))
+    .sort((a, b) => b.listedAt.localeCompare(a.listedAt))
+    .slice(0, limit);
+}
+
 export async function fetchTickers(
   markets: string[],
   names: Map<string, string>,
@@ -151,7 +189,7 @@ export function changeArrow(value: number): string {
   return "-";
 }
 
-// ───────── 뉴스 속보 / 빗썸 이벤트 ─────────
+// ───────── 뉴스 속보 ─────────
 
 export type NewsItem = {
   title: string;
@@ -159,26 +197,6 @@ export type NewsItem = {
   link: string;
   publishedAt: string; // ISO 시각
 };
-
-export type BoardEvent = {
-  id: string;
-  title: string; // 예: "신규 가입 웰컴 이벤트"
-  description: string; // 한두 줄 안내 문구
-  period: string; // 예: "12.01 ~ 12.31"
-  imageUrl: string | null; // 배너 이미지 (선택)
-};
-
-export const MAX_BOARD_EVENTS = 10;
-
-export function createEmptyEvent(): BoardEvent {
-  return {
-    id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-    title: "",
-    description: "",
-    period: "",
-    imageUrl: null,
-  };
-}
 
 // "3분 전", "2시간 전"처럼 속보가 얼마나 최근인지 보여준다.
 export function formatRelativeTime(iso: string, now: number): string {

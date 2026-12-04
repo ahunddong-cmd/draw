@@ -12,14 +12,15 @@ import {
   changeColor,
   fetchDailyCandles,
   fetchKoreanNames,
+  fetchNewListings,
   fetchTickers,
   formatChangeRate,
   formatKrwPrice,
   formatRelativeTime,
   formatSignedPrice,
-  type BoardEvent,
   type Candle,
   type CoinTicker,
+  type NewListing,
   type NewsItem,
 } from "@/lib/coin-board";
 
@@ -30,9 +31,9 @@ const DESIGN_HEIGHT = 1080;
 const TICKER_INTERVAL_MS = 1000; // 현재가 갱신 주기
 const CANDLE_INTERVAL_MS = 60 * 1000; // 일봉 차트 갱신 주기
 const NEWS_INTERVAL_MS = 2 * 60 * 1000; // 뉴스 속보 갱신 주기
-const EVENTS_INTERVAL_MS = 5 * 60 * 1000; // 이벤트 목록 갱신 주기
-const EVENT_ROTATE_MS = 8000; // 이벤트 배너 전환 주기
 const FLASH_MS = 700; // 가격 변동 시 깜빡임 유지 시간
+const NEW_LISTING_INTERVAL_MS = 30 * 60 * 1000; // 신규 상장 목록 갱신 주기
+const LIST_ROTATE_MS = 10 * 1000; // 오른쪽 목록: 주요 코인 ↔ 신규 상장 교대 주기
 
 const MAIN_CANDLE_COUNT = 90; // 메인 차트에 보이는 일수
 const MAIN_CANDLE_FETCH = 150; // 60일 이동평균을 첫 캔들부터 그리려고 더 받아 둔다
@@ -84,7 +85,7 @@ export default function CoinPriceBoard() {
   const [flashes, setFlashes] = useState<Record<string, Flash>>({});
   const [candles, setCandles] = useState<Record<string, Candle[]>>({});
   const [news, setNews] = useState<NewsItem[]>([]);
-  const [events, setEvents] = useState<BoardEvent[]>([]);
+  const [newListings, setNewListings] = useState<NewListing[]>([]);
   // 서버 렌더링 시점엔 시각을 0으로 두고(시계 숨김), 브라우저에서 1초마다 갱신한다.
   // 서버와 브라우저의 시각 차이로 생기는 hydration 불일치를 막기 위함이다.
   const now = useSyncExternalStore(subscribeClock, getClock, () => 0);
@@ -111,13 +112,39 @@ export default function CoinPriceBoard() {
     };
   }, [names]);
 
-  // 현재가: 1초마다 갱신하고, 직전 가격과 비교해 오르면 빨강·내리면 파랑으로 깜빡인다.
+  // 최근 신규 상장 코인: 상장 목록은 자주 바뀌지 않으므로 30분마다 다시 계산한다.
   useEffect(() => {
     if (!names) return;
     let cancelled = false;
     const load = async () => {
       try {
-        const list = await fetchTickers(BOARD_COINS, names);
+        const list = await fetchNewListings(names, LIST_COINS.length);
+        if (!cancelled && list.length > 0) setNewListings(list);
+      } catch {
+        // 실패하면 이전 목록을 유지한다 (처음부터 실패하면 주요 코인 목록만 보인다).
+      }
+    };
+    load();
+    const timer = setInterval(load, NEW_LISTING_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [names]);
+
+  // 1초마다 시세를 받을 마켓: 고정 코인 + 신규 상장 코인
+  const newListingKey = newListings.map((l) => l.market).join(",");
+
+  // 현재가: 1초마다 갱신하고, 직전 가격과 비교해 오르면 빨강·내리면 파랑으로 깜빡인다.
+  useEffect(() => {
+    if (!names) return;
+    let cancelled = false;
+    const markets = [
+      ...new Set([...BOARD_COINS, ...(newListingKey ? newListingKey.split(",") : [])]),
+    ];
+    const load = async () => {
+      try {
+        const list = await fetchTickers(markets, names);
         if (cancelled) return;
         setIsOffline(false);
         const changed: Record<string, Flash> = {};
@@ -140,7 +167,7 @@ export default function CoinPriceBoard() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [names]);
+  }, [names, newListingKey]);
 
   // 일봉 차트: 메인 + 카드 코인들을 1분마다 다시 받는다.
   useEffect(() => {
@@ -190,26 +217,6 @@ export default function CoinPriceBoard() {
     };
   }, []);
 
-  // 빗썸 이벤트 (운영자가 /coin-board/settings 에서 등록)
-  useEffect(() => {
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const res = await fetch("/api/coin-board/events", { cache: "no-store" });
-        const data = (await res.json()) as { events?: BoardEvent[] };
-        if (!cancelled && Array.isArray(data.events)) setEvents(data.events);
-      } catch {
-        // 실패하면 이전 이벤트를 그대로 유지한다.
-      }
-    };
-    load();
-    const timer = setInterval(load, EVENTS_INTERVAL_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, []);
-
   // 차트의 마지막(오늘) 캔들은 1초 시세로 실시간 반영한다.
   function liveCandles(market: string): Candle[] {
     const list = candles[market];
@@ -231,6 +238,13 @@ export default function CoinPriceBoard() {
     const f = flashes[market];
     return f && now - f.at < FLASH_MS + 1000 ? f : null;
   }
+
+  // 오른쪽 목록은 10초마다 주요 코인 ↔ 신규 상장을 번갈아 보여준다 (신규 상장을 못 받았으면 주요 코인만).
+  const showNewListings =
+    newListings.length > 0 && Math.floor(now / LIST_ROTATE_MS) % 2 === 1;
+  const rightList: { market: string; listedAt?: string }[] = showNewListings
+    ? newListings
+    : LIST_COINS.map((market) => ({ market }));
 
   return (
     <div className="fixed inset-0 overflow-hidden bg-black">
@@ -263,17 +277,26 @@ export default function CoinPriceBoard() {
             </div>
           </div>
 
-          {/* 오른쪽: 로고·시계, 이벤트 배너, 코인 목록 */}
+          {/* 오른쪽: 로고·시계, 코인 목록 */}
           <div className="flex min-w-0 flex-1 flex-col gap-3">
             <BrandClock now={now} isOffline={isOffline} />
-            <EventBanner events={events} now={now} />
-            <div className="flex min-h-0 flex-1 flex-col gap-2">
-              {LIST_COINS.map((market) => (
+            <div className="flex h-11 shrink-0 items-center gap-2">
+              <ListTab active={!showNewListings} label="주요 코인" />
+              {newListings.length > 0 && (
+                <ListTab active={showNewListings} label="🆕 신규 상장" />
+              )}
+            </div>
+            <div
+              key={showNewListings ? "new" : "main"}
+              className="list-fade-in flex min-h-0 flex-1 flex-col gap-2"
+            >
+              {rightList.map(({ market, listedAt }) => (
                 <ListCoinRow
                   key={market}
                   market={market}
                   ticker={tickers[market]}
                   flash={flashOf(market)}
+                  listedAt={listedAt}
                 />
               ))}
             </div>
@@ -416,14 +439,28 @@ function ChartCoinCard({
   );
 }
 
+function ListTab({ active, label }: { active: boolean; label: string }) {
+  return (
+    <span
+      className={`rounded-full px-5 py-1.5 text-xl font-bold transition-colors ${
+        active ? "bg-[#f37321] text-white" : "bg-[#1c1d21] text-slate-500"
+      }`}
+    >
+      {label}
+    </span>
+  );
+}
+
 function ListCoinRow({
   market,
   ticker,
   flash,
+  listedAt,
 }: {
   market: string;
   ticker: CoinTicker | undefined;
   flash: Flash | null;
+  listedAt?: string; // 신규 상장 목록일 때만 상장일 표시
 }) {
   const symbol = market.replace("KRW-", "");
   return (
@@ -433,6 +470,11 @@ function ListCoinRow({
           <CoinBadge symbol={symbol} size={22} />
           <span className="truncate text-xl font-bold">{ticker?.koreanName ?? symbol}</span>
           <span className="text-sm text-slate-400">{symbol}/KRW</span>
+          {listedAt && (
+            <span className="shrink-0 rounded bg-[#f37321]/20 px-2 py-0.5 text-sm font-semibold text-[#ff9a52]">
+              {listedAt.slice(5).replace("-", ".")} 상장
+            </span>
+          )}
         </div>
         <FlashPrice ticker={ticker} flash={flash} className="text-[28px] font-bold leading-tight" />
       </div>
@@ -468,68 +510,18 @@ function BrandClock({ now, isOffline }: { now: number; isOffline: boolean }) {
   });
 
   return (
-    <div className="flex h-[96px] shrink-0 items-center justify-between rounded-2xl bg-[#141416] px-6">
-      <div className="rounded-xl bg-white px-4 py-2">
-        <Image src="/bithumb-logo.png" alt="빗썸" width={481} height={211} priority className="h-11 w-auto" />
-      </div>
-      <div className="flex flex-col items-end">
-        <span className="text-lg text-slate-400">
-          {isOffline && <span className="mr-2 text-[#f75467]">● 시세 연결 재시도 중</span>}
+    <div className="flex h-[200px] shrink-0 items-center justify-between rounded-2xl bg-[#141416] px-8">
+      {/* 왼쪽: 날짜·시간, 오른쪽: 빗썸 로고 */}
+      <div className="flex flex-col items-start gap-2">
+        <span className="text-2xl text-slate-400">
           {dateText}
+          {isOffline && <span className="ml-2 text-[#f75467]">● 시세 연결 재시도 중</span>}
         </span>
-        <span className="font-mono text-[44px] font-bold leading-none">{timeText}</span>
+        <span className="font-mono text-[64px] font-bold leading-none">{timeText}</span>
       </div>
-    </div>
-  );
-}
-
-function EventBanner({ events, now }: { events: BoardEvent[]; now: number }) {
-  // 시계 값으로 현재 보여줄 이벤트를 정하므로 별도 타이머가 필요 없다.
-  const index = events.length > 0 ? Math.floor(now / EVENT_ROTATE_MS) % events.length : 0;
-  const event = events[index];
-
-  return (
-    <div className="relative h-[270px] shrink-0 overflow-hidden rounded-2xl bg-gradient-to-br from-[#f37321] to-[#c2410c]">
-      <span className="absolute left-5 top-4 z-10 rounded-full bg-black/40 px-3 py-1 text-base font-bold">
-        🎁 빗썸 이벤트
-      </span>
-
-      {event ? (
-        <div key={event.id} className="event-fade-in absolute inset-0">
-          {event.imageUrl && (
-            <>
-              {/* eslint-disable-next-line @next/next/no-img-element -- 운영자가 올린 외부 URL 이미지라 next/image 대신 일반 img를 쓴다 */}
-              <img src={event.imageUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent" />
-            </>
-          )}
-          <div className="absolute inset-x-0 bottom-0 flex flex-col gap-1 px-6 pb-5">
-            <span className="text-[34px] font-bold leading-tight drop-shadow">{event.title}</span>
-            {event.description && (
-              <span className="line-clamp-2 text-xl text-white/90">{event.description}</span>
-            )}
-            {event.period && (
-              <span className="text-lg font-semibold text-white/80">기간 {event.period}</span>
-            )}
-          </div>
-        </div>
-      ) : (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2">
-          <span className="text-[32px] font-bold">빗썸 라운지에 오신 것을 환영합니다</span>
-          <span className="text-xl text-white/85">진행 중인 이벤트는 직원에게 문의해주세요</span>
-        </div>
-      )}
-
-      {events.length > 1 && (
-        <div className="absolute right-5 top-5 z-10 flex gap-1.5">
-          {events.map((e, i) => (
-            <span
-              key={e.id}
-              className={`h-2.5 rounded-full transition-all ${i === index ? "w-6 bg-white" : "w-2.5 bg-white/40"}`}
-            />
-          ))}
-        </div>
-      )}
+      <div className="rounded-2xl bg-white px-6 py-4">
+        <Image src="/bithumb-logo.png" alt="빗썸" width={481} height={211} priority className="h-32 w-auto" />
+      </div>
     </div>
   );
 }

@@ -24,12 +24,7 @@ const GAMES = [
   {
     href: "/coin-board",
     title: "코인 시세 현황판",
-    description: "빗썸 실시간 시세·뉴스 속보·이벤트를 대형 화면에 표시",
-  },
-  {
-    href: "/coin-board/settings",
-    title: "시세판 이벤트 관리",
-    description: "코인 시세 현황판에 노출할 빗썸 이벤트 등록",
+    description: "빗썸 실시간 시세와 뉴스 속보를 대형 화면에 표시",
   },
 ];
 
