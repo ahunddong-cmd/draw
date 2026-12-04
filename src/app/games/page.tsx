@@ -26,6 +26,11 @@ const GAMES = [
     title: "코인 시세 현황판",
     description: "빗썸 실시간 시세와 뉴스 속보를 대형 화면에 표시",
   },
+  {
+    href: "/coin-board/settings",
+    title: "시세판 코인 구성 관리",
+    description: "시세판에 표시할 코인과 코인 아이콘 변경",
+  },
 ];
 
 export default function GamesPage() {

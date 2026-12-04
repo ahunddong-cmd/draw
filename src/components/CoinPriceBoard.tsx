@@ -3,21 +3,23 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
 import CandleChart from "@/components/CandleChart";
+import CoinIcon from "@/components/CoinIcon";
 import {
-  BOARD_COINS,
-  CHART_COINS,
-  LIST_COINS,
-  MAIN_COIN,
+  DEFAULT_BOARD_CONFIG,
+  LIST_COIN_COUNT,
+  boardMarkets,
   changeArrow,
   changeColor,
   fetchDailyCandles,
   fetchKoreanNames,
   fetchNewListings,
   fetchTickers,
+  fetchTopGainers,
   formatChangeRate,
   formatKrwPrice,
   formatRelativeTime,
   formatSignedPrice,
+  type BoardConfig,
   type Candle,
   type CoinTicker,
   type NewListing,
@@ -31,33 +33,23 @@ const DESIGN_HEIGHT = 1080;
 const TICKER_INTERVAL_MS = 1000; // 현재가 갱신 주기
 const CANDLE_INTERVAL_MS = 60 * 1000; // 일봉 차트 갱신 주기
 const NEWS_INTERVAL_MS = 2 * 60 * 1000; // 뉴스 속보 갱신 주기
-const FLASH_MS = 700; // 가격 변동 시 깜빡임 유지 시간
+const CONFIG_INTERVAL_MS = 5 * 60 * 1000; // 운영자 코인 구성 갱신 주기
 const NEW_LISTING_INTERVAL_MS = 30 * 60 * 1000; // 신규 상장 목록 갱신 주기
-const LIST_ROTATE_MS = 10 * 1000; // 오른쪽 목록: 주요 코인 ↔ 신규 상장 교대 주기
+const TOP_GAINER_INTERVAL_MS = 30 * 1000; // 급등 TOP 순위 갱신 주기
+const LIST_ROTATE_MS = 10 * 1000; // 오른쪽 목록 교대 주기
+const FLASH_MS = 700; // 가격 변동 시 깜빡임 유지 시간
+
+// 매일 이 시각(KST)에 화면을 새로고침해 새 배포를 반영하고, 오래 켜둔 브라우저의 메모리를 정리한다.
+const DAILY_RELOAD_HOUR_KST = 4;
+const RELOAD_RETRY_MS = 5 * 60 * 1000; // 새로고침 시점에 인터넷이 끊겨 있으면 이 간격으로 다시 시도
 
 const MAIN_CANDLE_COUNT = 90; // 메인 차트에 보이는 일수
 const MAIN_CANDLE_FETCH = 150; // 60일 이동평균을 첫 캔들부터 그리려고 더 받아 둔다
 const CARD_CANDLE_COUNT = 60;
 
-// 코인 아이콘 대신 쓰는 원형 배지 색 (없는 코인은 빗썸 오렌지)
-const COIN_COLORS: Record<string, string> = {
-  BTC: "#f7931a",
-  ETH: "#627eea",
-  BNB: "#f3ba2f",
-  XRP: "#23292f",
-  TRX: "#eb0029",
-  SOL: "#9945ff",
-  DOGE: "#c2a633",
-  USDT: "#26a17b",
-  WLD: "#3a3a3a",
-  ADA: "#0033ad",
-  PENGU: "#7fb5ff",
-  SHIB: "#e42d04",
-  PEPE: "#3d9b37",
-  XLM: "#14b6e7",
-};
-
 type Flash = { dir: "up" | "down"; at: number };
+type ListMode = "main" | "new" | "gainers";
+type ListItem = { market: string; listedAt?: string };
 
 // 창 크기가 바뀔 때마다 배율을 다시 계산한다.
 function subscribeResize(callback: () => void) {
@@ -77,21 +69,103 @@ function getClock() {
   return Math.floor(Date.now() / 1000) * 1000;
 }
 
+// 다음 새벽 새로고침 시각까지 남은 시간(ms). 한국은 서머타임이 없어 UTC+9로 계산한다.
+function msUntilDailyReload(): number {
+  const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
+  const nowKst = new Date(Date.now() + KST_OFFSET_MS);
+  const target = new Date(nowKst);
+  target.setUTCHours(DAILY_RELOAD_HOUR_KST, 0, 0, 0);
+  if (target <= nowKst) target.setUTCDate(target.getUTCDate() + 1);
+  return target.getTime() - nowKst.getTime();
+}
+
 export default function CoinPriceBoard() {
   const scale = useSyncExternalStore(subscribeResize, getScale, () => 1);
 
+  const [config, setConfig] = useState<BoardConfig>(DEFAULT_BOARD_CONFIG);
   const [names, setNames] = useState<Map<string, string> | null>(null);
   const [tickers, setTickers] = useState<Record<string, CoinTicker>>({});
   const [flashes, setFlashes] = useState<Record<string, Flash>>({});
   const [candles, setCandles] = useState<Record<string, Candle[]>>({});
   const [news, setNews] = useState<NewsItem[]>([]);
   const [newListings, setNewListings] = useState<NewListing[]>([]);
+  const [topGainers, setTopGainers] = useState<string[]>([]);
   // 서버 렌더링 시점엔 시각을 0으로 두고(시계 숨김), 브라우저에서 1초마다 갱신한다.
   // 서버와 브라우저의 시각 차이로 생기는 hydration 불일치를 막기 위함이다.
   const now = useSyncExternalStore(subscribeClock, getClock, () => 0);
   const [isOffline, setIsOffline] = useState(false);
   // 깜빡임 방향을 정하려고 직전 현재가를 기억해 둔다 (화면에 그릴 값이 아니라 ref로 보관).
   const lastPricesRef = useRef<Record<string, number>>({});
+
+  // ───── 라운지 운영용: 매일 새벽 자동 새로고침 ─────
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const tryReload = async () => {
+      try {
+        // 인터넷이 끊긴 상태에서 새로고침하면 빈 화면이 되므로, 페이지를 받을 수 있을 때만 새로고침한다.
+        const res = await fetch(window.location.href, { method: "HEAD", cache: "no-store" });
+        if (res.ok) {
+          window.location.reload();
+          return;
+        }
+      } catch {
+        // 연결 실패 → 아래에서 다시 시도
+      }
+      timer = setTimeout(tryReload, RELOAD_RETRY_MS);
+    };
+    timer = setTimeout(tryReload, msUntilDailyReload());
+    return () => clearTimeout(timer);
+  }, []);
+
+  // ───── 라운지 운영용: 화면 꺼짐(절전·화면보호기) 방지 ─────
+  useEffect(() => {
+    if (!("wakeLock" in navigator)) return; // 지원하지 않는 브라우저는 OS 설정에 맡긴다
+    let lock: WakeLockSentinel | null = null;
+    let released = false;
+    const request = async () => {
+      try {
+        lock = await navigator.wakeLock.request("screen");
+      } catch {
+        // 탭이 백그라운드이거나 권한이 없으면 실패한다. 다시 보일 때 재시도한다.
+      }
+    };
+    // 탭이 가려졌다 다시 보이면 브라우저가 잠금을 풀어 버리므로 다시 요청한다.
+    const onVisible = () => {
+      if (!released && document.visibilityState === "visible") request();
+    };
+    request();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      released = true;
+      document.removeEventListener("visibilitychange", onVisible);
+      lock?.release().catch(() => {});
+    };
+  }, []);
+
+  // 운영자가 관리 화면에서 바꾼 코인 구성 (실패하면 기본 구성 유지)
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const res = await fetch("/api/coin-board/config", { cache: "no-store" });
+        const data = (await res.json()) as { config?: BoardConfig };
+        if (!cancelled && data.config) {
+          // 내용이 같으면 상태를 바꾸지 않아 차트를 불필요하게 다시 받지 않는다.
+          setConfig((prev) =>
+            JSON.stringify(prev) === JSON.stringify(data.config) ? prev : data.config!,
+          );
+        }
+      } catch {
+        // 실패하면 현재 구성을 유지한다.
+      }
+    };
+    load();
+    const timer = setInterval(load, CONFIG_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, []);
 
   // 한글 코인 이름은 처음 한 번만 받는다. 실패하면 30초 뒤 다시 시도한다.
   useEffect(() => {
@@ -118,10 +192,10 @@ export default function CoinPriceBoard() {
     let cancelled = false;
     const load = async () => {
       try {
-        const list = await fetchNewListings(names, LIST_COINS.length);
+        const list = await fetchNewListings(names, LIST_COIN_COUNT);
         if (!cancelled && list.length > 0) setNewListings(list);
       } catch {
-        // 실패하면 이전 목록을 유지한다 (처음부터 실패하면 주요 코인 목록만 보인다).
+        // 실패하면 이전 목록을 유지한다.
       }
     };
     load();
@@ -132,16 +206,42 @@ export default function CoinPriceBoard() {
     };
   }, [names]);
 
-  // 1초마다 시세를 받을 마켓: 고정 코인 + 신규 상장 코인
-  const newListingKey = newListings.map((l) => l.market).join(",");
+  // 급등 TOP: 전체 원화 마켓 시세로 30초마다 순위를 다시 매긴다.
+  useEffect(() => {
+    if (!names) return;
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const list = await fetchTopGainers(names, LIST_COIN_COUNT);
+        if (!cancelled) {
+          setTopGainers((prev) => (prev.join() === list.join() ? prev : list));
+        }
+      } catch {
+        // 실패하면 이전 순위를 유지한다.
+      }
+    };
+    load();
+    const timer = setInterval(load, TOP_GAINER_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [names]);
+
+  // 1초마다 시세를 받을 마켓: 운영자 구성 코인 + 신규 상장 + 급등 TOP
+  const tickerMarketsKey = [
+    ...new Set([
+      ...boardMarkets(config),
+      ...newListings.map((l) => l.market),
+      ...topGainers,
+    ]),
+  ].join(",");
 
   // 현재가: 1초마다 갱신하고, 직전 가격과 비교해 오르면 빨강·내리면 파랑으로 깜빡인다.
   useEffect(() => {
     if (!names) return;
     let cancelled = false;
-    const markets = [
-      ...new Set([...BOARD_COINS, ...(newListingKey ? newListingKey.split(",") : [])]),
-    ];
+    const markets = tickerMarketsKey.split(",");
     const load = async () => {
       try {
         const list = await fetchTickers(markets, names);
@@ -167,15 +267,17 @@ export default function CoinPriceBoard() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [names, newListingKey]);
+  }, [names, tickerMarketsKey]);
 
-  // 일봉 차트: 메인 + 카드 코인들을 1분마다 다시 받는다.
+  // 일봉 차트: 메인 + 카드 코인들을 1분마다 다시 받는다. 구성이 바뀌면 바로 다시 받는다.
+  const chartMarketsKey = [config.mainCoin, ...config.chartCoins].join(",");
   useEffect(() => {
     let cancelled = false;
+    const [main, ...cards] = chartMarketsKey.split(",");
     const load = async () => {
       const targets = [
-        { market: MAIN_COIN, count: MAIN_CANDLE_FETCH },
-        ...CHART_COINS.map((market) => ({ market, count: CARD_CANDLE_COUNT })),
+        { market: main, count: MAIN_CANDLE_FETCH },
+        ...cards.map((market) => ({ market, count: CARD_CANDLE_COUNT })),
       ];
       const results = await Promise.allSettled(
         targets.map(({ market, count }) => fetchDailyCandles(market, count)),
@@ -195,7 +297,7 @@ export default function CoinPriceBoard() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, []);
+  }, [chartMarketsKey]);
 
   // 뉴스 속보
   useEffect(() => {
@@ -239,15 +341,19 @@ export default function CoinPriceBoard() {
     return f && now - f.at < FLASH_MS + 1000 ? f : null;
   }
 
-  // 오른쪽 목록은 10초마다 주요 코인 ↔ 신규 상장을 번갈아 보여준다 (신규 상장을 못 받았으면 주요 코인만).
-  const showNewListings =
-    newListings.length > 0 && Math.floor(now / LIST_ROTATE_MS) % 2 === 1;
-  const rightList: { market: string; listedAt?: string }[] = showNewListings
-    ? newListings
-    : LIST_COINS.map((market) => ({ market }));
+  // 오른쪽 목록은 10초마다 주요 코인 → 신규 상장 → 급등 TOP 순으로 돌아간다.
+  // 데이터를 아직 못 받은 목록은 건너뛴다.
+  const listModes: { mode: ListMode; label: string; items: ListItem[] }[] = [
+    { mode: "main", label: "주요 코인", items: config.listCoins.map((market) => ({ market })) },
+    { mode: "new", label: "🆕 신규 상장", items: newListings },
+    { mode: "gainers", label: "🔥 급등 TOP", items: topGainers.map((market) => ({ market })) },
+  ];
+  const availableModes = listModes.filter((m) => m.items.length > 0);
+  const current = availableModes[Math.floor(now / LIST_ROTATE_MS) % availableModes.length];
 
   return (
-    <div className="fixed inset-0 overflow-hidden bg-black">
+    // 라운지 화면에 마우스 커서가 남아 보이지 않도록 숨긴다.
+    <div className="fixed inset-0 cursor-none overflow-hidden bg-black">
       <div
         className="absolute left-1/2 top-1/2 flex flex-col gap-3 bg-[#0b0b0d] p-4 text-white"
         style={{
@@ -260,15 +366,18 @@ export default function CoinPriceBoard() {
           {/* 왼쪽: 메인 차트 + 차트 카드 6개 */}
           <div className="flex w-[1150px] shrink-0 flex-col gap-3">
             <MainCoinCard
-              ticker={tickers[MAIN_COIN]}
-              candles={liveCandles(MAIN_COIN)}
-              flash={flashOf(MAIN_COIN)}
+              market={config.mainCoin}
+              icons={config.icons}
+              ticker={tickers[config.mainCoin]}
+              candles={liveCandles(config.mainCoin)}
+              flash={flashOf(config.mainCoin)}
             />
             <div className="grid min-h-0 flex-1 grid-cols-3 grid-rows-2 gap-3">
-              {CHART_COINS.map((market) => (
+              {config.chartCoins.map((market) => (
                 <ChartCoinCard
                   key={market}
                   market={market}
+                  icons={config.icons}
                   ticker={tickers[market]}
                   candles={liveCandles(market)}
                   flash={flashOf(market)}
@@ -277,26 +386,24 @@ export default function CoinPriceBoard() {
             </div>
           </div>
 
-          {/* 오른쪽: 로고·시계, 코인 목록 */}
+          {/* 오른쪽: 날짜·시간·로고, 교대로 바뀌는 코인 목록 */}
           <div className="flex min-w-0 flex-1 flex-col gap-3">
             <BrandClock now={now} isOffline={isOffline} />
-            <div className="flex h-11 shrink-0 items-center gap-2">
-              <ListTab active={!showNewListings} label="주요 코인" />
-              {newListings.length > 0 && (
-                <ListTab active={showNewListings} label="🆕 신규 상장" />
-              )}
+            <div className="flex h-12 shrink-0 items-center gap-2">
+              {availableModes.map((m) => (
+                <ListTab key={m.mode} active={m.mode === current.mode} label={m.label} />
+              ))}
             </div>
-            <div
-              key={showNewListings ? "new" : "main"}
-              className="list-fade-in flex min-h-0 flex-1 flex-col gap-2"
-            >
-              {rightList.map(({ market, listedAt }) => (
+            <div key={current.mode} className="list-fade-in flex min-h-0 flex-1 flex-col gap-2">
+              {current.items.map(({ market, listedAt }, i) => (
                 <ListCoinRow
                   key={market}
                   market={market}
+                  icons={config.icons}
                   ticker={tickers[market]}
                   flash={flashOf(market)}
                   listedAt={listedAt}
+                  rank={current.mode === "gainers" ? i + 1 : undefined}
                 />
               ))}
             </div>
@@ -310,22 +417,6 @@ export default function CoinPriceBoard() {
 }
 
 // ───────── 하위 컴포넌트 ─────────
-
-function CoinBadge({ symbol, size }: { symbol: string; size: number }) {
-  return (
-    <span
-      className="flex shrink-0 items-center justify-center rounded-full font-bold text-white"
-      style={{
-        width: size,
-        height: size,
-        fontSize: size * 0.42,
-        background: COIN_COLORS[symbol] ?? "#f37321",
-      }}
-    >
-      {symbol.slice(0, 1)}
-    </span>
-  );
-}
 
 // 가격이 바뀐 순간 배경이 잠깐 빨강/파랑으로 번쩍인다. key를 바꿔 애니메이션을 다시 시작시킨다.
 function FlashPrice({
@@ -362,32 +453,34 @@ function ChangeText({ ticker, className }: { ticker: CoinTicker | undefined; cla
 }
 
 function MainCoinCard({
+  market,
+  icons,
   ticker,
   candles,
   flash,
 }: {
+  market: string;
+  icons: Record<string, string>;
   ticker: CoinTicker | undefined;
   candles: Candle[];
   flash: Flash | null;
 }) {
-  const symbol = MAIN_COIN.replace("KRW-", "");
+  const symbol = market.replace("KRW-", "");
   return (
     <div className="flex h-[560px] shrink-0 flex-col rounded-2xl border-2 border-[#f37321] bg-[#141416] px-7 pb-3 pt-5 shadow-[0_0_24px_rgba(243,115,33,0.35)]">
       <div className="flex items-start justify-between">
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-3">
-            <CoinBadge symbol={symbol} size={44} />
-            <span className="text-[40px] font-bold leading-none">
-              {ticker?.koreanName ?? "비트코인"}
-            </span>
-            <span className="text-2xl text-slate-300">{symbol}/KRW</span>
+            <CoinIcon symbol={symbol} size={48} icons={icons} />
+            <span className="text-[40px] font-bold leading-none">{ticker?.koreanName ?? symbol}</span>
+            <span className="text-[26px] text-slate-300">{symbol}/KRW</span>
           </div>
-          <FlashPrice ticker={ticker} flash={flash} className="text-[60px] font-bold leading-tight" />
+          <FlashPrice ticker={ticker} flash={flash} className="text-[64px] font-bold leading-tight" />
         </div>
         <div className="flex flex-col items-end gap-3 pt-2">
-          <ChangeText ticker={ticker} className="text-[28px] font-semibold" />
+          <ChangeText ticker={ticker} className="text-[30px] font-semibold" />
           {ticker && (
-            <div className="flex gap-6 rounded-lg bg-[#26272b] px-5 py-2 text-xl text-slate-300">
+            <div className="flex gap-6 rounded-lg bg-[#26272b] px-5 py-2 text-2xl text-slate-300">
               <span>
                 고 <span className="ml-2 text-[#f75467]">{formatKrwPrice(ticker.high)}</span>
               </span>
@@ -407,11 +500,13 @@ function MainCoinCard({
 
 function ChartCoinCard({
   market,
+  icons,
   ticker,
   candles,
   flash,
 }: {
   market: string;
+  icons: Record<string, string>;
   ticker: CoinTicker | undefined;
   candles: Candle[];
   flash: Flash | null;
@@ -420,14 +515,14 @@ function ChartCoinCard({
   return (
     <div className="flex min-h-0 flex-col rounded-2xl bg-[#141416] px-4 pb-2 pt-3">
       <div className="flex items-center gap-2">
-        <CoinBadge symbol={symbol} size={24} />
-        <span className="truncate text-xl font-bold">{ticker?.koreanName ?? symbol}</span>
-        <span className="text-sm text-slate-400">{symbol}/KRW</span>
+        <CoinIcon symbol={symbol} size={30} icons={icons} />
+        <span className="truncate text-2xl font-bold">{ticker?.koreanName ?? symbol}</span>
+        <span className="shrink-0 text-lg text-slate-400">{symbol}</span>
       </div>
       <div className="mt-1 flex items-baseline justify-between gap-2">
-        <FlashPrice ticker={ticker} flash={flash} className="text-[28px] font-bold" />
+        <FlashPrice ticker={ticker} flash={flash} className="text-[32px] font-bold" />
         {ticker && (
-          <span className={`text-base font-semibold ${changeColor(ticker.changeRate)}`}>
+          <span className={`text-2xl font-semibold ${changeColor(ticker.changeRate)}`}>
             {changeArrow(ticker.changeRate)} {formatChangeRate(ticker.changeRate)}
           </span>
         )}
@@ -442,7 +537,7 @@ function ChartCoinCard({
 function ListTab({ active, label }: { active: boolean; label: string }) {
   return (
     <span
-      className={`rounded-full px-5 py-1.5 text-xl font-bold transition-colors ${
+      className={`rounded-full px-5 py-1.5 text-2xl font-bold transition-colors ${
         active ? "bg-[#f37321] text-white" : "bg-[#1c1d21] text-slate-500"
       }`}
     >
@@ -453,38 +548,46 @@ function ListTab({ active, label }: { active: boolean; label: string }) {
 
 function ListCoinRow({
   market,
+  icons,
   ticker,
   flash,
   listedAt,
+  rank,
 }: {
   market: string;
+  icons: Record<string, string>;
   ticker: CoinTicker | undefined;
   flash: Flash | null;
   listedAt?: string; // 신규 상장 목록일 때만 상장일 표시
+  rank?: number; // 급등 TOP 목록일 때만 순위 표시
 }) {
   const symbol = market.replace("KRW-", "");
   return (
-    <div className="flex min-h-0 flex-1 items-center justify-between rounded-xl bg-[#1c1d21] px-5">
-      <div className="flex min-w-0 flex-col">
-        <div className="flex items-center gap-2">
-          <CoinBadge symbol={symbol} size={22} />
-          <span className="truncate text-xl font-bold">{ticker?.koreanName ?? symbol}</span>
-          <span className="text-sm text-slate-400">{symbol}/KRW</span>
-          {listedAt && (
-            <span className="shrink-0 rounded bg-[#f37321]/20 px-2 py-0.5 text-sm font-semibold text-[#ff9a52]">
-              {listedAt.slice(5).replace("-", ".")} 상장
-            </span>
-          )}
+    <div className="flex min-h-0 flex-1 items-center justify-between gap-3 rounded-xl bg-[#1c1d21] px-5">
+      <div className="flex min-w-0 items-center gap-3">
+        {rank !== undefined && (
+          <span className="w-8 shrink-0 text-center text-[28px] font-bold text-[#ff9a52]">{rank}</span>
+        )}
+        <div className="flex min-w-0 flex-col">
+          <div className="flex items-center gap-2">
+            <CoinIcon symbol={symbol} size={28} icons={icons} />
+            <span className="truncate text-2xl font-bold">{ticker?.koreanName ?? symbol}</span>
+            <span className="shrink-0 text-lg text-slate-400">{symbol}</span>
+            {listedAt && (
+              <span className="shrink-0 rounded bg-[#f37321]/20 px-2 py-0.5 text-lg font-semibold text-[#ff9a52]">
+                {listedAt.slice(5).replace("-", ".")} 상장
+              </span>
+            )}
+          </div>
+          <FlashPrice ticker={ticker} flash={flash} className="text-[30px] font-bold leading-tight" />
         </div>
-        <FlashPrice ticker={ticker} flash={flash} className="text-[28px] font-bold leading-tight" />
       </div>
       {ticker && (
-        <div className="flex flex-col items-end gap-1">
-          <span className={`text-xl font-semibold ${changeColor(ticker.changeRate)}`}>
-            {changeArrow(ticker.changeRate)} {formatSignedPrice(ticker.changePrice)} (
-            {formatChangeRate(ticker.changeRate)})
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <span className={`text-2xl font-semibold ${changeColor(ticker.changeRate)}`}>
+            {changeArrow(ticker.changeRate)} {formatChangeRate(ticker.changeRate)}
           </span>
-          <span className="text-base text-slate-400">
+          <span className="text-lg text-slate-400">
             고 {formatKrwPrice(ticker.high)} | 저 {formatKrwPrice(ticker.low)}
           </span>
         </div>
@@ -496,28 +599,32 @@ function ListCoinRow({
 function BrandClock({ now, isOffline }: { now: number; isOffline: boolean }) {
   const date = new Date(now);
   const hasTime = now > 0; // 서버 렌더링 중에는 시각을 비워 둔다
-  const dateText = !hasTime ? "" : date.toLocaleDateString("ko-KR", {
-    month: "2-digit",
-    day: "2-digit",
-    weekday: "long",
-    timeZone: "Asia/Seoul",
-  });
-  const timeText = !hasTime ? "--:--" : date.toLocaleTimeString("ko-KR", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-    timeZone: "Asia/Seoul",
-  });
+  const dateText = !hasTime
+    ? ""
+    : date.toLocaleDateString("ko-KR", {
+        month: "2-digit",
+        day: "2-digit",
+        weekday: "long",
+        timeZone: "Asia/Seoul",
+      });
+  const timeText = !hasTime
+    ? "--:--"
+    : date.toLocaleTimeString("ko-KR", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+        timeZone: "Asia/Seoul",
+      });
 
   return (
     <div className="flex h-[200px] shrink-0 items-center justify-between rounded-2xl bg-[#141416] px-8">
       {/* 왼쪽: 날짜·시간, 오른쪽: 빗썸 로고 */}
       <div className="flex flex-col items-start gap-2">
-        <span className="text-2xl text-slate-400">
+        <span className="text-[28px] text-slate-400">
           {dateText}
           {isOffline && <span className="ml-2 text-[#f75467]">● 시세 연결 재시도 중</span>}
         </span>
-        <span className="font-mono text-[64px] font-bold leading-none">{timeText}</span>
+        <span className="font-mono text-[72px] font-bold leading-none">{timeText}</span>
       </div>
       <div className="rounded-2xl bg-white px-6 py-4">
         <Image src="/bithumb-logo.png" alt="빗썸" width={481} height={211} priority className="h-32 w-auto" />
@@ -531,25 +638,25 @@ function NewsTicker({ items, now }: { items: NewsItem[]; now: number }) {
   const duration = Math.max(40, items.length * 9);
 
   return (
-    <div className="flex h-[60px] shrink-0 items-center overflow-hidden rounded-xl bg-[#141416]">
-      <span className="flex h-full shrink-0 items-center gap-2 bg-[#e11d48] px-5 text-2xl font-bold">
-        <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-white" />
+    <div className="flex h-[64px] shrink-0 items-center overflow-hidden rounded-xl bg-[#141416]">
+      <span className="flex h-full shrink-0 items-center gap-2 bg-[#e11d48] px-5 text-[26px] font-bold">
+        <span className="h-3 w-3 animate-pulse rounded-full bg-white" />
         뉴스 속보
       </span>
       <div className="relative min-w-0 flex-1 overflow-hidden">
         {items.length === 0 ? (
-          <span className="px-6 text-xl text-slate-400">최신 코인 뉴스를 불러오는 중입니다…</span>
+          <span className="px-6 text-2xl text-slate-400">최신 코인 뉴스를 불러오는 중입니다…</span>
         ) : (
           <div className="news-marquee flex w-max" style={{ animationDuration: `${duration}s` }}>
             {[0, 1].map((copy) => (
               <div key={copy} className="flex shrink-0" aria-hidden={copy === 1}>
                 {items.map((item) => (
-                  <span key={`${copy}-${item.link}`} className="flex items-center gap-3 whitespace-nowrap px-8 text-[22px]">
-                    <span className="rounded bg-[#26272b] px-2 py-0.5 text-base text-[#ff9a52]">
+                  <span key={`${copy}-${item.link}`} className="flex items-center gap-3 whitespace-nowrap px-8 text-[26px]">
+                    <span className="rounded bg-[#26272b] px-2 py-0.5 text-xl text-[#ff9a52]">
                       {item.source}
                     </span>
                     <span className="font-semibold">{item.title}</span>
-                    <span className="text-base text-slate-500">{formatRelativeTime(item.publishedAt, now)}</span>
+                    <span className="text-xl text-slate-500">{formatRelativeTime(item.publishedAt, now)}</span>
                   </span>
                 ))}
               </div>

@@ -5,18 +5,60 @@ const API_BASE = "https://api.bithumb.com/v1";
 // - 메인: 왼쪽 위 큰 차트 1개
 // - 차트 카드: 메인 아래 6개
 // - 목록: 오른쪽 7개
-export const MAIN_COIN = "KRW-BTC";
-export const CHART_COINS = ["KRW-ETH", "KRW-BNB", "KRW-XRP", "KRW-TRX", "KRW-SOL", "KRW-DOGE"];
-export const LIST_COINS = [
-  "KRW-USDT",
-  "KRW-WLD",
-  "KRW-ADA",
-  "KRW-PENGU",
-  "KRW-SHIB",
-  "KRW-PEPE",
-  "KRW-XLM",
-];
-export const BOARD_COINS = [MAIN_COIN, ...CHART_COINS, ...LIST_COINS];
+// 운영자가 /coin-board/settings 에서 바꿀 수 있고, 저장된 값이 없으면 아래 기본값을 쓴다.
+export const CHART_COIN_COUNT = 6;
+export const LIST_COIN_COUNT = 7;
+
+export type BoardConfig = {
+  mainCoin: string; // 예: "KRW-BTC"
+  chartCoins: string[]; // 6개
+  listCoins: string[]; // 7개
+  icons: Record<string, string>; // 심볼 → 운영자가 올린 아이콘 URL (빗썸 기본 아이콘이 없는 코인용)
+};
+
+export const DEFAULT_BOARD_CONFIG: BoardConfig = {
+  mainCoin: "KRW-BTC",
+  chartCoins: ["KRW-ETH", "KRW-BNB", "KRW-XRP", "KRW-TRX", "KRW-SOL", "KRW-DOGE"],
+  listCoins: ["KRW-USDT", "KRW-WLD", "KRW-ADA", "KRW-PENGU", "KRW-SHIB", "KRW-PEPE", "KRW-XLM"],
+  icons: {},
+};
+
+const MARKET_PATTERN = /^KRW-[A-Z0-9]{1,15}$/;
+const SYMBOL_PATTERN = /^[A-Z0-9]{1,15}$/;
+
+// 저장된 설정이나 요청 본문을 믿지 않고 형식을 맞춘다. 개수가 모자라거나 형식이 틀리면 기본값을 쓴다.
+export function normalizeBoardConfig(raw: unknown): BoardConfig {
+  const value = (raw ?? {}) as Partial<BoardConfig>;
+  const isMarket = (m: unknown): m is string => typeof m === "string" && MARKET_PATTERN.test(m);
+  const pickList = (list: unknown, count: number, fallback: string[]) =>
+    Array.isArray(list) && list.length === count && list.every(isMarket) ? list : fallback;
+
+  const icons: Record<string, string> = {};
+  if (value.icons && typeof value.icons === "object") {
+    for (const [symbol, url] of Object.entries(value.icons)) {
+      if (SYMBOL_PATTERN.test(symbol) && typeof url === "string" && url.startsWith("https://")) {
+        icons[symbol] = url;
+      }
+    }
+  }
+
+  return {
+    mainCoin: isMarket(value.mainCoin) ? value.mainCoin : DEFAULT_BOARD_CONFIG.mainCoin,
+    chartCoins: pickList(value.chartCoins, CHART_COIN_COUNT, DEFAULT_BOARD_CONFIG.chartCoins),
+    listCoins: pickList(value.listCoins, LIST_COIN_COUNT, DEFAULT_BOARD_CONFIG.listCoins),
+    icons,
+  };
+}
+
+export function boardMarkets(config: BoardConfig): string[] {
+  return [...new Set([config.mainCoin, ...config.chartCoins, ...config.listCoins])];
+}
+
+// 코인 아이콘: 운영자가 올린 아이콘 → 빗썸 공식 이미지 서버 순으로 쓴다.
+// 빗썸 서버에 없는 코인은 이미지 로딩이 실패하고, 화면에서는 글자 배지로 대신한다.
+export function coinIconUrl(symbol: string, icons: Record<string, string>): string {
+  return icons[symbol] ?? `https://content.bithumb.com/resources/img/coin/${symbol}.png`;
+}
 
 export type CoinTicker = {
   market: string;
@@ -110,13 +152,22 @@ export async function fetchNewListings(
     .slice(0, limit);
 }
 
+// 한 번의 ticker 요청에 담을 마켓 수. 전체 마켓을 조회할 때 URL이 너무 길어지지 않게 나눈다.
+const TICKER_CHUNK_SIZE = 100;
+
 export async function fetchTickers(
   markets: string[],
   names: Map<string, string>,
   signal?: AbortSignal,
 ): Promise<CoinTicker[]> {
-  const data = await getJson<RawTicker[]>(`/ticker?markets=${markets.join(",")}`, signal);
-  return data.map((t) => ({
+  const chunks: string[][] = [];
+  for (let i = 0; i < markets.length; i += TICKER_CHUNK_SIZE) {
+    chunks.push(markets.slice(i, i + TICKER_CHUNK_SIZE));
+  }
+  const results = await Promise.all(
+    chunks.map((chunk) => getJson<RawTicker[]>(`/ticker?markets=${chunk.join(",")}`, signal)),
+  );
+  return results.flat().map((t) => ({
     market: t.market,
     symbol: t.market.replace("KRW-", ""),
     koreanName: names.get(t.market) ?? t.market.replace("KRW-", ""),
@@ -127,6 +178,24 @@ export async function fetchTickers(
     low: t.low_price,
     tradeAmount24h: t.acc_trade_price_24h,
   }));
+}
+
+// 급등 TOP: 전체 원화 마켓 중 전일 대비 상승률이 높은 순.
+// 거래가 거의 없는 코인이 몇 건의 체결로 튀는 경우를 거르려고 24시간 거래대금 10억원 이상만 본다.
+export const TOP_GAINER_MIN_TRADE_AMOUNT = 10_0000_0000;
+
+export async function fetchTopGainers(
+  names: Map<string, string>,
+  limit: number,
+  signal?: AbortSignal,
+): Promise<string[]> {
+  const markets = [...names.keys()].filter((m) => m.startsWith("KRW-"));
+  const tickers = await fetchTickers(markets, names, signal);
+  return tickers
+    .filter((t) => t.changeRate > 0 && t.tradeAmount24h >= TOP_GAINER_MIN_TRADE_AMOUNT)
+    .sort((a, b) => b.changeRate - a.changeRate)
+    .slice(0, limit)
+    .map((t) => t.market);
 }
 
 // 일봉 캔들. API는 최신순으로 주므로 차트에 쓰기 좋게 과거→현재 순으로 뒤집는다.

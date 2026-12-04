@@ -69,8 +69,8 @@ function ChartSvg({
   detailed: boolean;
 }) {
   // 영역 배치: 오른쪽은 현재가 라벨, 아래는 거래대금 막대와 날짜 자리
-  const priceLabelWidth = detailed ? 84 : 0;
-  const dateAxisHeight = detailed ? 22 : 0;
+  const priceLabelWidth = detailed ? 118 : 0;
+  const dateAxisHeight = detailed ? 26 : 0;
   const volumeHeight = detailed ? height * 0.18 : 0;
   const padTop = detailed ? 16 : 6;
   const plotWidth = width - priceLabelWidth;
@@ -175,7 +175,7 @@ function ChartSvg({
           x={x(i)}
           y={height - 6}
           textAnchor="middle"
-          fontSize={12}
+          fontSize={16}
           fill="#8a8f98"
         >
           {label}
@@ -196,17 +196,17 @@ function ChartSvg({
           />
           <rect
             x={plotWidth + 4}
-            y={y(last.close) - 11}
+            y={y(last.close) - 14}
             width={priceLabelWidth - 6}
-            height={22}
+            height={28}
             rx={4}
             fill={lastColor}
           />
           <text
             x={plotWidth + 4 + (priceLabelWidth - 6) / 2}
-            y={y(last.close) + 4}
+            y={y(last.close) + 6}
             textAnchor="middle"
-            fontSize={12}
+            fontSize={16}
             fontWeight={700}
             fill="#fff"
           >
