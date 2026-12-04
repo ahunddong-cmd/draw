@@ -17,13 +17,13 @@ import {
   fetchTopGainers,
   formatChangeRate,
   formatKrwPrice,
-  formatRelativeTime,
   formatSignedPrice,
+  sortPressByDate,
   type BoardConfig,
   type Candle,
   type CoinTicker,
   type NewListing,
-  type NewsItem,
+  type PressItem,
 } from "@/lib/coin-board";
 
 // 1920×1080 화면 기준으로 설계하고, 실제 화면 크기에 맞춰 통째로 확대/축소한다.
@@ -32,7 +32,6 @@ const DESIGN_HEIGHT = 1080;
 
 const TICKER_INTERVAL_MS = 1000; // 현재가 갱신 주기
 const CANDLE_INTERVAL_MS = 60 * 1000; // 일봉 차트 갱신 주기
-const NEWS_INTERVAL_MS = 2 * 60 * 1000; // 뉴스 속보 갱신 주기
 const CONFIG_INTERVAL_MS = 5 * 60 * 1000; // 운영자 코인 구성 갱신 주기
 const NEW_LISTING_INTERVAL_MS = 30 * 60 * 1000; // 신규 상장 목록 갱신 주기
 const TOP_GAINER_INTERVAL_MS = 30 * 1000; // 급등 TOP 순위 갱신 주기
@@ -87,7 +86,6 @@ export default function CoinPriceBoard() {
   const [tickers, setTickers] = useState<Record<string, CoinTicker>>({});
   const [flashes, setFlashes] = useState<Record<string, Flash>>({});
   const [candles, setCandles] = useState<Record<string, Candle[]>>({});
-  const [news, setNews] = useState<NewsItem[]>([]);
   const [newListings, setNewListings] = useState<NewListing[]>([]);
   const [topGainers, setTopGainers] = useState<string[]>([]);
   // 서버 렌더링 시점엔 시각을 0으로 두고(시계 숨김), 브라우저에서 1초마다 갱신한다.
@@ -299,26 +297,6 @@ export default function CoinPriceBoard() {
     };
   }, [chartMarketsKey]);
 
-  // 뉴스 속보
-  useEffect(() => {
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const res = await fetch("/api/coin-board/news", { cache: "no-store" });
-        const data = (await res.json()) as { items?: NewsItem[] };
-        if (!cancelled && data.items?.length) setNews(data.items);
-      } catch {
-        // 실패하면 이전 뉴스를 그대로 유지한다.
-      }
-    };
-    load();
-    const timer = setInterval(load, NEWS_INTERVAL_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, []);
-
   // 차트의 마지막(오늘) 캔들은 1초 시세로 실시간 반영한다.
   function liveCandles(market: string): Candle[] {
     const list = candles[market];
@@ -410,7 +388,7 @@ export default function CoinPriceBoard() {
           </div>
         </div>
 
-        <NewsTicker items={news} now={now} />
+        <PressTicker items={sortPressByDate(config.press)} />
       </div>
     </div>
   );
@@ -639,30 +617,29 @@ function BrandClock({ now, isOffline }: { now: number; isOffline: boolean }) {
   );
 }
 
-function NewsTicker({ items, now }: { items: NewsItem[]; now: number }) {
-  // 내용을 두 번 이어 붙여 끊김 없이 왼쪽으로 흐르게 한다. 기사 수에 비례해 속도를 맞춘다.
-  const duration = Math.max(40, items.length * 9);
+function PressTicker({ items }: { items: PressItem[] }) {
+  // 내용을 두 번 이어 붙여 끊김 없이 왼쪽으로 흐르게 한다. 보도자료 수에 비례해 속도를 맞춘다.
+  const duration = Math.max(40, items.length * 10);
 
   return (
     <div className="flex h-[64px] shrink-0 items-center overflow-hidden rounded-xl bg-[#141416]">
-      <span className="flex h-full shrink-0 items-center gap-2 bg-[#e11d48] px-5 text-[26px] font-bold">
-        <span className="h-3 w-3 animate-pulse rounded-full bg-white" />
-        뉴스 속보
+      <span className="flex h-full shrink-0 items-center bg-[#f37321] px-5 text-[26px] font-bold">
+        빗썸 보도자료
       </span>
       <div className="relative min-w-0 flex-1 overflow-hidden">
         {items.length === 0 ? (
-          <span className="px-6 text-2xl text-slate-400">최신 코인 뉴스를 불러오는 중입니다…</span>
+          // 보도자료를 못 받아와도 띠가 비어 보이지 않게 환영 문구를 둔다.
+          <span className="px-6 text-2xl text-slate-300">빗썸라운지에 오신 것을 환영합니다</span>
         ) : (
           <div className="news-marquee flex w-max" style={{ animationDuration: `${duration}s` }}>
             {[0, 1].map((copy) => (
               <div key={copy} className="flex shrink-0" aria-hidden={copy === 1}>
                 {items.map((item) => (
-                  <span key={`${copy}-${item.link}`} className="flex items-center gap-3 whitespace-nowrap px-8 text-[26px]">
+                  <span key={`${copy}-${item.id}`} className="flex items-center gap-3 whitespace-nowrap px-8 text-[26px]">
                     <span className="rounded bg-[#26272b] px-2 py-0.5 text-xl text-[#ff9a52]">
-                      {item.source}
+                      {item.date.slice(5).replace("-", ".")}
                     </span>
                     <span className="font-semibold">{item.title}</span>
-                    <span className="text-xl text-slate-500">{formatRelativeTime(item.publishedAt, now)}</span>
                   </span>
                 ))}
               </div>

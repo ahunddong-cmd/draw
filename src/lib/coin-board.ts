@@ -14,17 +14,79 @@ export type BoardConfig = {
   chartCoins: string[]; // 6개
   listCoins: string[]; // 7개
   icons: Record<string, string>; // 심볼 → 운영자가 올린 아이콘 URL (빗썸 기본 아이콘이 없는 코인용)
+  press: PressItem[]; // 하단 흐름띠에 보여줄 빗썸 보도자료 (운영자가 직접 입력, 최대 8개)
 };
+
+// ───────── 빗썸 보도자료 ─────────
+// 보도자료 사이트(feed.bithumb.com)는 봇 차단이 걸려 있어 자동으로 가져오지 않고,
+// 운영자가 관리 화면에서 제목·날짜를 입력한다.
+
+export const MAX_PRESS_ITEMS = 8;
+export const MAX_PRESS_TITLE_LENGTH = 120;
+
+export type PressItem = {
+  id: string;
+  title: string;
+  date: string; // 배포일 "YYYY-MM-DD"
+};
+
+// 저장된 보도자료가 없을 때 쓰는 기본값 (2026-12-04 기준 빗썸 보도자료 페이지의 최신 8건)
+const DEFAULT_PRESS: PressItem[] = [
+  ["2026-12-03", "빗썸, AI-Native 기업 도약 청사진 알리는 ‘AI 비전 선언’ 발표"],
+  ["2026-11-30", "AI 투자정보 서비스 '빗썸 AI' PC 버전 출시...투자 정보 접근성 강화"],
+  ["2026-11-25", "빗썸, NHN페이코와 ‘더블적립 카드’ 선보여…일상 결제에 비트코인 혜택 더한다"],
+  ["2026-11-24", "빗썸, 고객만족도 1위 기념 ‘다시 오신 고객님께 드리는 100% 당첨 랜덤박스’ 이벤트 진행"],
+  ["2026-11-18", "빗썸, 지자체 기부하면 추가 리워드 제공하는 ‘고향사랑 기부 이벤트’ 진행"],
+  ["2026-11-10", "빗썸, 국가고객만족도(NCSI) 디지털자산거래소 부문 업계 최초 1위 수상"],
+  ["2026-11-09", "빗썸, 2026 국회 입법박람회 참가… 국가 및 지자체의 보이스피싱 예방 교육 책무 제안"],
+  ["2026-11-05", "빗썸, 11번가 ‘그랜드십일절’ 제휴 이벤트…최대 100만 포인트 제공"],
+].map(([date, title], i) => ({ id: `default-${i + 1}`, date, title }));
+
+export function createEmptyPress(): PressItem {
+  return {
+    id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+    title: "",
+    date: "",
+  };
+}
+
+// 화면에는 최신 날짜부터 보여준다.
+export function sortPressByDate(items: PressItem[]): PressItem[] {
+  return [...items].sort((a, b) => b.date.localeCompare(a.date));
+}
 
 export const DEFAULT_BOARD_CONFIG: BoardConfig = {
   mainCoin: "KRW-BTC",
   chartCoins: ["KRW-ETH", "KRW-BNB", "KRW-XRP", "KRW-TRX", "KRW-SOL", "KRW-DOGE"],
   listCoins: ["KRW-USDT", "KRW-WLD", "KRW-ADA", "KRW-PENGU", "KRW-SHIB", "KRW-PEPE", "KRW-XLM"],
   icons: {},
+  press: DEFAULT_PRESS,
 };
 
 const MARKET_PATTERN = /^KRW-[A-Z0-9]{1,15}$/;
 const SYMBOL_PATTERN = /^[A-Z0-9]{1,15}$/;
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const PRESS_ID_PATTERN = /^[a-z0-9-]{1,40}$/;
+
+// 보도자료 목록 정리: 제목이 비었거나 날짜 형식이 틀린 항목은 버리고, 최대 8개만 남긴다.
+// 아직 보도자료를 한 번도 저장하지 않은 설정(press 없음)이면 기본값을 쓴다.
+function normalizePress(raw: unknown): PressItem[] {
+  if (!Array.isArray(raw)) return DEFAULT_PRESS;
+  return raw
+    .filter(
+      (p): p is PressItem =>
+        p !== null &&
+        typeof p === "object" &&
+        typeof p.title === "string" &&
+        p.title.trim() !== "" &&
+        typeof p.date === "string" &&
+        DATE_PATTERN.test(p.date) &&
+        typeof p.id === "string" &&
+        PRESS_ID_PATTERN.test(p.id),
+    )
+    .slice(0, MAX_PRESS_ITEMS)
+    .map((p) => ({ id: p.id, date: p.date, title: p.title.trim().slice(0, MAX_PRESS_TITLE_LENGTH) }));
+}
 
 // 저장된 설정이나 요청 본문을 믿지 않고 형식을 맞춘다. 개수가 모자라거나 형식이 틀리면 기본값을 쓴다.
 export function normalizeBoardConfig(raw: unknown): BoardConfig {
@@ -47,6 +109,7 @@ export function normalizeBoardConfig(raw: unknown): BoardConfig {
     chartCoins: pickList(value.chartCoins, CHART_COIN_COUNT, DEFAULT_BOARD_CONFIG.chartCoins),
     listCoins: pickList(value.listCoins, LIST_COIN_COUNT, DEFAULT_BOARD_CONFIG.listCoins),
     icons,
+    press: normalizePress(value.press),
   };
 }
 
@@ -256,23 +319,4 @@ export function changeArrow(value: number): string {
   if (value > 0) return "▲";
   if (value < 0) return "▼";
   return "-";
-}
-
-// ───────── 뉴스 속보 ─────────
-
-export type NewsItem = {
-  title: string;
-  source: string; // 매체명
-  link: string;
-  publishedAt: string; // ISO 시각
-};
-
-// "3분 전", "2시간 전"처럼 속보가 얼마나 최근인지 보여준다.
-export function formatRelativeTime(iso: string, now: number): string {
-  const diffMinutes = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60000));
-  if (diffMinutes < 1) return "방금";
-  if (diffMinutes < 60) return `${diffMinutes}분 전`;
-  const diffHours = Math.floor(diffMinutes / 60);
-  if (diffHours < 24) return `${diffHours}시간 전`;
-  return `${Math.floor(diffHours / 24)}일 전`;
 }

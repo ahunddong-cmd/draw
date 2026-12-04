@@ -138,7 +138,7 @@ body {
   animation: price-flash-down 0.7s ease-out;
 }
 
-/* 코인 시세판 하단 뉴스 속보: 두 벌 이어 붙인 내용을 절반만큼 흘려 끊김 없이 반복한다 */
+/* 코인 시세판 하단 흐름띠(빗썸 보도자료): 두 벌 이어 붙인 내용을 절반만큼 흘려 끊김 없이 반복한다 */
 @keyframes news-marquee {
   from {
     transform: translateX(0);
