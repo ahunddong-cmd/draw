@@ -445,34 +445,65 @@ function MainCoinCard({
 }) {
   const symbol = market.replace("KRW-", "");
   return (
-    <div className="flex h-[560px] shrink-0 flex-col rounded-2xl border-2 border-[#f37321] bg-[#141416] px-7 pb-3 pt-5 shadow-[0_0_24px_rgba(243,115,33,0.35)]">
-      <div className="flex items-start justify-between">
-        <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-3">
-            <CoinIcon symbol={symbol} size={48} icons={icons} />
-            <span className="text-[40px] font-bold leading-none">{ticker?.koreanName ?? symbol}</span>
-            <span className="text-[26px] text-slate-300">{symbol}/KRW</span>
-          </div>
-          <FlashPrice ticker={ticker} flash={flash} className="text-[64px] font-bold leading-tight" />
-        </div>
-        <div className="flex flex-col items-end gap-3 pt-2">
-          <ChangeText ticker={ticker} className="text-[30px] font-semibold" />
-          {ticker && (
-            <div className="flex gap-6 rounded-lg bg-[#26272b] px-5 py-2 text-2xl text-slate-300">
-              <span>
-                고 <span className="ml-2 text-[#f75467]">{formatKrwPrice(ticker.high)}</span>
-              </span>
-              <span>
-                저 <span className="ml-2 text-[#4d9fff]">{formatKrwPrice(ticker.low)}</span>
-              </span>
+    // 메인 카드만 입체로 보이게: 살짝 뒤로 눕힌 두께 있는 판 + 돌출 숫자 + 움푹 들어간 차트 패널
+    <div className="card-3d-stage h-[560px] shrink-0">
+      <div className="card-3d flex h-full flex-col rounded-2xl border-2 border-[#f37321] px-7 pb-4 pt-5">
+        <div className="flex items-start justify-between">
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-3">
+              <Coin3D symbol={symbol} size={52} icons={icons} />
+              <span className="text-3d text-[40px] font-bold leading-none">{ticker?.koreanName ?? symbol}</span>
+              <span className="text-[26px] text-slate-300">{symbol}/KRW</span>
             </div>
-          )}
+            <FlashPrice ticker={ticker} flash={flash} className="text-3d text-[64px] font-bold leading-tight" />
+          </div>
+          <div className="flex flex-col items-end gap-3 pt-2">
+            <ChangeText ticker={ticker} className="text-3d text-[30px] font-semibold" />
+            {ticker && (
+              <div className="chip-3d flex gap-6 rounded-lg px-5 py-2 text-2xl text-slate-300">
+                <span>
+                  고 <span className="ml-2 text-[#f75467]">{formatKrwPrice(ticker.high)}</span>
+                </span>
+                <span>
+                  저 <span className="ml-2 text-[#4d9fff]">{formatKrwPrice(ticker.low)}</span>
+                </span>
+              </div>
+            )}
+          </div>
         </div>
-      </div>
-      <div className="mt-2 min-h-0 flex-1">
-        <CandleChart candles={candles} visibleCount={MAIN_CANDLE_COUNT} detailed />
+        <div className="well-3d mt-3 min-h-0 flex-1 px-2 pt-2">
+          <CandleChart candles={candles} visibleCount={MAIN_CANDLE_COUNT} detailed />
+        </div>
       </div>
     </div>
+  );
+}
+
+// 두께가 있는 동전이 천천히 회전하는 3D 아이콘. 앞뒷면은 코인 아이콘, 사이는 테두리 색 원판을 겹쳐 두께를 낸다.
+const COIN_THICKNESS = 6;
+function Coin3D({ symbol, size, icons }: { symbol: string; size: number; icons: Record<string, string> }) {
+  const half = COIN_THICKNESS / 2;
+  return (
+    <span className="coin-3d inline-block shrink-0" style={{ width: size, height: size }}>
+      <span className="coin-3d-spin block">
+        {Array.from({ length: COIN_THICKNESS + 1 }, (_, i) => (
+          <span
+            key={i}
+            className="block bg-[#b8650c]"
+            style={{ transform: `translateZ(${i - half}px)` }}
+          />
+        ))}
+        <span className="coin-3d-face block" style={{ transform: `translateZ(${half + 0.5}px)` }}>
+          <CoinIcon symbol={symbol} size={size} icons={icons} />
+        </span>
+        <span
+          className="coin-3d-face block"
+          style={{ transform: `rotateY(180deg) translateZ(${half + 0.5}px)` }}
+        >
+          <CoinIcon symbol={symbol} size={size} icons={icons} />
+        </span>
+      </span>
+    </span>
   );
 }
 
