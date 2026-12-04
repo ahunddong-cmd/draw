@@ -200,3 +200,29 @@ body {
     transform: rotateY(-20deg);
   }
 }
+
+/* 시세판 테두리 크리스마스 전구: 켜졌다 꺼졌다 반복 */
+.xmas-bulb {
+  width: 10px;
+  height: 14px;
+  border-radius: 50% 50% 45% 45%;
+  animation: xmas-bulb-blink 1.8s ease-in-out infinite;
+}
+@keyframes xmas-bulb-blink {
+  0%,
+  40% {
+    opacity: 1;
+  }
+  50%,
+  90% {
+    opacity: 0.18;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .xmas-bulb {
+    animation: none;
+  }
+}

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
 import CandleChart from "@/components/CandleChart";
+import ChristmasLights from "@/components/ChristmasLights";
 import CoinIcon from "@/components/CoinIcon";
 import {
   DEFAULT_BOARD_CONFIG,
@@ -389,6 +390,9 @@ export default function CoinPriceBoard() {
         </div>
 
         <PressTicker items={sortPressByDate(config.press)} />
+
+        {/* 크리스마스 시즌 장식: 화면 테두리 전구 */}
+        <ChristmasLights />
       </div>
     </div>
   );
