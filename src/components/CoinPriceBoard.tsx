@@ -21,6 +21,7 @@ import {
   formatSignedPrice,
   sortPressByDate,
   type BoardConfig,
+  type BoardSkin,
   type Candle,
   type CoinTicker,
   type NewListing,
@@ -367,7 +368,7 @@ export default function CoinPriceBoard() {
 
           {/* 오른쪽: 날짜·시간·로고, 교대로 바뀌는 코인 목록 */}
           <div className="flex min-w-0 flex-1 flex-col gap-3">
-            <BrandClock now={now} isOffline={isOffline} />
+            <BrandClock now={now} isOffline={isOffline} skin={config.skin} />
             <div className="flex h-12 shrink-0 items-center gap-2">
               {availableModes.map((m) => (
                 <ListTab key={m.mode} active={m.mode === current.mode} label={m.label} />
@@ -391,8 +392,8 @@ export default function CoinPriceBoard() {
 
         <PressTicker items={sortPressByDate(config.press)} />
 
-        {/* 크리스마스 시즌 장식: 화면 테두리 전구 */}
-        <ChristmasLights />
+        {/* 크리스마스 스킨일 때만 화면 테두리 전구 장식 */}
+        {config.skin === "christmas" && <ChristmasLights />}
       </div>
     </div>
   );
@@ -607,7 +608,14 @@ function ListCoinRow({
   );
 }
 
-function BrandClock({ now, isOffline }: { now: number; isOffline: boolean }) {
+// 스킨별 오른쪽 위 로고 (둘 다 어두운 배경용 흰 글씨 로고)
+const SKIN_LOGOS: Record<BoardSkin, { src: string; width: number; height: number }> = {
+  default: { src: "/bithumb-logo-dark-bg.webp", width: 2000, height: 802 },
+  christmas: { src: "/bithumb-logo-christmas.webp", width: 1981, height: 793 },
+};
+
+function BrandClock({ now, isOffline, skin }: { now: number; isOffline: boolean; skin: BoardSkin }) {
+  const logo = SKIN_LOGOS[skin];
   const date = new Date(now);
   const hasTime = now > 0; // 서버 렌더링 중에는 시각을 비워 둔다
   const dateText = !hasTime
@@ -637,12 +645,12 @@ function BrandClock({ now, isOffline }: { now: number; isOffline: boolean }) {
         </span>
         <span className="font-mono text-[72px] font-bold leading-none">{timeText}</span>
       </div>
-      {/* 어두운 배경용 크리스마스 로고(흰 글씨, 산타 모자·눈)라 흰 상자 없이 시세판 배경 위에 바로 놓는다 */}
+      {/* 어두운 배경용 로고(흰 글씨)라 흰 상자 없이 시세판 배경 위에 바로 놓는다 */}
       <Image
-        src="/bithumb-logo-christmas.webp"
+        src={logo.src}
         alt="빗썸"
-        width={1981}
-        height={793}
+        width={logo.width}
+        height={logo.height}
         priority
         className="h-32 w-auto"
       />

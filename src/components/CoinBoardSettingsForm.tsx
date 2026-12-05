@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import PinModal from "@/components/PinModal";
 import CoinIcon from "@/components/CoinIcon";
 import {
+  BOARD_SKINS,
   DEFAULT_BOARD_CONFIG,
   MAX_PRESS_ITEMS,
   MAX_PRESS_TITLE_LENGTH,
@@ -17,7 +19,7 @@ import {
 
 type MarketOption = { market: string; label: string };
 
-// 코인 시세판에 표시할 코인(메인 1·차트 6·목록 7), 코인 아이콘, 하단 빗썸 보도자료를 운영자가 바꾸는 화면.
+// 코인 시세판의 화면 스킨, 표시할 코인(메인 1·차트 6·목록 7), 코인 아이콘, 하단 빗썸 보도자료를 운영자가 바꾸는 화면.
 // 코드 수정·배포 없이 바꿀 수 있고, 켜져 있는 시세판에는 5분 안에 반영된다.
 export default function CoinBoardSettingsForm() {
   const [pin, setPin] = useState<string | null>(null);
@@ -163,6 +165,41 @@ export default function CoinBoardSettingsForm() {
       ) : (
         <>
           <section className="flex flex-col gap-3 rounded-2xl border border-orange-500/20 bg-[#1f140a]/60 p-5">
+            <h2 className="font-semibold text-orange-400">화면 스킨</h2>
+            <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="화면 스킨">
+              {BOARD_SKINS.map((skin) => {
+                const selected = config.skin === skin.value;
+                return (
+                  <button
+                    key={skin.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => setConfig((prev) => ({ ...prev, skin: skin.value }))}
+                    className={`flex flex-col items-start gap-3 rounded-xl border-2 p-4 text-left transition-colors ${
+                      selected ? "border-orange-400 bg-orange-500/10" : "border-slate-700 bg-[#120b05] hover:border-slate-500"
+                    }`}
+                  >
+                    {/* 시세판과 같은 어두운 바탕에 로고 미리보기 */}
+                    <div className="flex h-24 w-full items-center justify-center rounded-lg bg-[#0b0b0d]">
+                      <Image src={skin.logo} alt="" width={200} height={80} className="h-16 w-auto" />
+                    </div>
+                    <span className="flex items-center gap-2 font-semibold text-white">
+                      <span
+                        className={`h-4 w-4 rounded-full border-2 ${
+                          selected ? "border-orange-400 bg-orange-400" : "border-slate-500"
+                        }`}
+                      />
+                      {skin.label}
+                    </span>
+                    <span className="text-sm text-slate-400">{skin.description}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="flex flex-col gap-3 rounded-2xl border border-orange-500/20 bg-[#1f140a]/60 p-5">
             <h2 className="font-semibold text-orange-400">메인 차트 (왼쪽 위 큰 차트)</h2>
             {marketSelect(config.mainCoin, (market) => setConfig((prev) => ({ ...prev, mainCoin: market })))}
           </section>
@@ -287,9 +324,9 @@ export default function CoinBoardSettingsForm() {
       <div className="flex gap-3">
         <button
           type="button"
-          // 코인 선택만 기본값으로 되돌리고, 올린 아이콘과 입력한 보도자료는 그대로 둔다.
+          // 코인 선택만 기본값으로 되돌리고, 올린 아이콘·입력한 보도자료·스킨은 그대로 둔다.
           onClick={() =>
-            setConfig((prev) => ({ ...DEFAULT_BOARD_CONFIG, icons: prev.icons, press: prev.press }))
+            setConfig((prev) => ({ ...DEFAULT_BOARD_CONFIG, icons: prev.icons, press: prev.press, skin: prev.skin }))
           }
           disabled={isSaving || isLoading}
           className="rounded-full border border-slate-600 px-6 py-3 text-slate-200"

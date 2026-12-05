@@ -15,7 +15,23 @@ export type BoardConfig = {
   listCoins: string[]; // 7개
   icons: Record<string, string>; // 심볼 → 운영자가 올린 아이콘 URL (빗썸 기본 아이콘이 없는 코인용)
   press: PressItem[]; // 하단 흐름띠에 보여줄 빗썸 보도자료 (운영자가 직접 입력, 최대 8개)
+  skin: BoardSkin; // 화면 스킨 (기본 / 크리스마스)
 };
+
+// ───────── 화면 스킨 ─────────
+// 기본: 빗썸 기본 로고, 장식 없음 / 크리스마스: 산타 모자 로고 + 테두리 트리 전구
+
+export type BoardSkin = "default" | "christmas";
+
+export const BOARD_SKINS: { value: BoardSkin; label: string; description: string; logo: string }[] = [
+  { value: "default", label: "기본 스킨", description: "빗썸 기본 로고, 장식 없음", logo: "/bithumb-logo-dark-bg.webp" },
+  {
+    value: "christmas",
+    label: "크리스마스 스킨",
+    description: "산타 모자 로고 + 화면 테두리 트리 전구",
+    logo: "/bithumb-logo-christmas.webp",
+  },
+];
 
 // ───────── 빗썸 보도자료 ─────────
 // 보도자료 사이트(feed.bithumb.com)는 봇 차단이 걸려 있어 자동으로 가져오지 않고,
@@ -61,6 +77,7 @@ export const DEFAULT_BOARD_CONFIG: BoardConfig = {
   listCoins: ["KRW-USDT", "KRW-WLD", "KRW-ADA", "KRW-PENGU", "KRW-SHIB", "KRW-PEPE", "KRW-XLM"],
   icons: {},
   press: DEFAULT_PRESS,
+  skin: "default",
 };
 
 const MARKET_PATTERN = /^KRW-[A-Z0-9]{1,15}$/;
@@ -110,6 +127,7 @@ export function normalizeBoardConfig(raw: unknown): BoardConfig {
     listCoins: pickList(value.listCoins, LIST_COIN_COUNT, DEFAULT_BOARD_CONFIG.listCoins),
     icons,
     press: normalizePress(value.press),
+    skin: value.skin === "christmas" ? "christmas" : "default",
   };
 }
 
