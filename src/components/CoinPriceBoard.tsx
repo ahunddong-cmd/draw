@@ -649,14 +649,7 @@ function BrandClock({ now, isOffline, skin }: { now: number; isOffline: boolean;
 
   return (
     <div className="flex h-[200px] shrink-0 items-center justify-between rounded-2xl bg-[#141416] px-8">
-      {/* 왼쪽: 날짜·시간, 오른쪽: 빗썸 로고 */}
-      <div className="flex flex-col items-start gap-2">
-        <span className="text-[28px] text-slate-400">
-          {dateText}
-          {isOffline && <span className="ml-2 text-[#f75467]">● 시세 연결 재시도 중</span>}
-        </span>
-        <span className="font-mono text-[72px] font-bold leading-none">{timeText}</span>
-      </div>
+      {/* 왼쪽: 빗썸 로고, 오른쪽: 날짜·요일·시간 */}
       {/* 어두운 배경용 로고(흰 글씨)라 흰 상자 없이 시세판 배경 위에 바로 놓는다 */}
       <Image
         src={logo.src}
@@ -666,6 +659,13 @@ function BrandClock({ now, isOffline, skin }: { now: number; isOffline: boolean;
         priority
         className="h-32 w-auto"
       />
+      <div className="flex flex-col items-end gap-2">
+        <span className="text-[28px] text-slate-400">
+          {isOffline && <span className="mr-2 text-[#f75467]">● 시세 연결 재시도 중</span>}
+          {dateText}
+        </span>
+        <span className="font-mono text-[72px] font-bold leading-none">{timeText}</span>
+      </div>
     </div>
   );
 }
