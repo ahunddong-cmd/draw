@@ -476,7 +476,7 @@ function MainCoinCard({
         </div>
       </div>
       <div className="relative mt-2 min-h-0 flex-1">
-        {/* 강남점 시세판처럼 차트 뒤에 비스듬한 빗썸 영문 로고 워터마크 */}
+        {/* 강남점 시세판처럼 차트 뒤에 비스듬한 빗썸 영문 로고 워터마크 (왼쪽 아래 b자가 날짜축에 잘리지 않게 위로 올림) */}
         <Image
           src="/bithumb-logo-en-white.webp"
           alt=""
@@ -484,7 +484,7 @@ function MainCoinCard({
           height={469}
           loading="eager" // 고정 화면이라 늦게 불러올 이유가 없고, 축소·회전된 상태에서 지연 로딩이 안 걸리는 경우를 막는다
           aria-hidden
-          className="pointer-events-none absolute left-1/2 top-1/2 w-[640px] max-w-none -translate-x-1/2 -translate-y-1/2 -rotate-[25deg] select-none opacity-[0.07]"
+          className="pointer-events-none absolute left-1/2 top-[calc(50%-70px)] w-[640px] max-w-none -translate-x-1/2 -translate-y-1/2 -rotate-[25deg] select-none opacity-[0.07]"
         />
         <div className="relative h-full">
           <CandleChart candles={candles} visibleCount={MAIN_CANDLE_COUNT} detailed />
