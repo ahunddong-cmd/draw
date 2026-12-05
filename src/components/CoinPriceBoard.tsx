@@ -475,8 +475,19 @@ function MainCoinCard({
           )}
         </div>
       </div>
-      <div className="mt-2 min-h-0 flex-1">
-        <CandleChart candles={candles} visibleCount={MAIN_CANDLE_COUNT} detailed />
+      <div className="relative mt-2 min-h-0 flex-1">
+        {/* 강남점 시세판처럼 차트 뒤에 비스듬한 빗썸 영문 로고 워터마크 */}
+        <Image
+          src="/bithumb-logo-en-white.webp"
+          alt=""
+          width={2000}
+          height={469}
+          aria-hidden
+          className="pointer-events-none absolute left-1/2 top-1/2 w-[640px] max-w-none -translate-x-1/2 -translate-y-1/2 -rotate-[25deg] select-none opacity-[0.07]"
+        />
+        <div className="relative h-full">
+          <CandleChart candles={candles} visibleCount={MAIN_CANDLE_COUNT} detailed />
+        </div>
       </div>
     </div>
   );
