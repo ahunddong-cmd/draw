@@ -392,6 +392,12 @@ export default function CoinPriceBoard() {
 
         <PressTicker items={sortPressByDate(config.press)} />
 
+        {/* 비트코인 카드처럼 시세판 전체를 두르는 오렌지색 테두리 (화면 끝이라 빛은 안쪽으로) */}
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-[3px] z-10 rounded-2xl border-2 border-[#f37321] shadow-[inset_0_0_24px_rgba(243,115,33,0.35),0_0_12px_rgba(243,115,33,0.35)]"
+        />
+
         {/* 크리스마스 스킨일 때만 화면 테두리 전구 장식 */}
         {config.skin === "christmas" && <ChristmasLights />}
       </div>
