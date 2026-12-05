@@ -637,14 +637,14 @@ function BrandClock({ now, isOffline }: { now: number; isOffline: boolean }) {
         </span>
         <span className="font-mono text-[72px] font-bold leading-none">{timeText}</span>
       </div>
-      {/* 어두운 배경용 크리스마스 로고(흰 글씨, 산타 모자·눈)라 흰 상자 없이 시세판 배경 위에 바로 놓는다 */}
+      {/* 흰 눈 배경이 있는 크리스마스 전구 로고라, 둥근 카드처럼 테두리·은은한 빛을 줘서 액자처럼 놓는다 */}
       <Image
-        src="/bithumb-logo-christmas.webp"
+        src="/bithumb-logo-christmas-lights.webp"
         alt="빗썸"
-        width={1981}
-        height={793}
+        width={384}
+        height={256}
         priority
-        className="h-32 w-auto"
+        className="h-[168px] w-auto rounded-2xl shadow-[0_0_28px_rgba(255,210,120,0.35)] ring-2 ring-white/20"
       />
     </div>
   );
