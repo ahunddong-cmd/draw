@@ -40,6 +40,13 @@ const TOP_GAINER_INTERVAL_MS = 30 * 1000; // 급등 TOP 순위 갱신 주기
 const LIST_ROTATE_MS = 10 * 1000; // 오른쪽 목록 교대 주기
 const FLASH_MS = 700; // 가격 변동 시 깜빡임 유지 시간
 
+// 빗썸 연결 상태 판단 기준. 한두 번 실패(순간 끊김)로 화면이 깜빡이지 않게 여유를 둔다.
+const OFFLINE_AFTER_MS = 5 * 1000; // 이 시간 동안 계속 실패하면 "점검중"으로 표시
+const NOTICE_AFTER_MS = 60 * 1000; // 이 시간 동안 계속 실패하면 차트 위에 점검 안내를 크게 띄움
+const EMPTY_NAMES = new Map<string, string>(); // 한글 이름을 아직 못 받았을 때 (코인 기호로 대신 표시)
+
+type ConnectionState = "connecting" | "live" | "down";
+
 // 매일 이 시각(KST)에 화면을 새로고침해 새 배포를 반영하고, 오래 켜둔 브라우저의 메모리를 정리한다.
 const DAILY_RELOAD_HOUR_KST = 4;
 const RELOAD_RETRY_MS = 5 * 60 * 1000; // 새로고침 시점에 인터넷이 끊겨 있으면 이 간격으로 다시 시도
@@ -93,7 +100,9 @@ export default function CoinPriceBoard() {
   // 서버 렌더링 시점엔 시각을 0으로 두고(시계 숨김), 브라우저에서 1초마다 갱신한다.
   // 서버와 브라우저의 시각 차이로 생기는 hydration 불일치를 막기 위함이다.
   const now = useSyncExternalStore(subscribeClock, getClock, () => 0);
-  const [isOffline, setIsOffline] = useState(false);
+  // 현재가를 마지막으로 정상 수신한 시각과, 연속 실패가 시작된 시각 (연결 상태 표시용)
+  const [lastLiveAt, setLastLiveAt] = useState<number | null>(null);
+  const [failingSince, setFailingSince] = useState<number | null>(null);
   // 깜빡임 방향을 정하려고 직전 현재가를 기억해 둔다 (화면에 그릴 값이 아니라 ref로 보관).
   const lastPricesRef = useRef<Record<string, number>>({});
 
@@ -228,6 +237,13 @@ export default function CoinPriceBoard() {
     };
   }, [names]);
 
+  // 연결 상태: 5초 넘게 계속 실패하면 "점검중", 1분 넘으면 점검 안내까지 띄운다.
+  // 시작하자마자 실패해도 첫 실패 시각부터 세므로, 점검 중에 켜도 같은 기준으로 표시된다.
+  const failingFor = failingSince !== null && now > 0 ? now - failingSince : 0;
+  const connection: ConnectionState =
+    failingFor >= OFFLINE_AFTER_MS ? "down" : lastLiveAt !== null ? "live" : "connecting";
+  const showMaintenanceNotice = failingFor >= NOTICE_AFTER_MS;
+
   // 1초마다 시세를 받을 마켓: 운영자 구성 코인 + 신규 상장 + 급등 TOP
   const tickerMarketsKey = [
     ...new Set([
@@ -238,15 +254,19 @@ export default function CoinPriceBoard() {
   ].join(",");
 
   // 현재가: 1초마다 갱신하고, 직전 가격과 비교해 오르면 빨강·내리면 파랑으로 깜빡인다.
+  // 한글 이름 목록을 아직 못 받았어도(점검 중 시작 등) 시세는 먼저 받아 연결 상태를 판단한다.
   useEffect(() => {
-    if (!names) return;
     let cancelled = false;
     const markets = tickerMarketsKey.split(",");
+    const nameMap = names ?? EMPTY_NAMES;
     const load = async () => {
       try {
-        const list = await fetchTickers(markets, names);
+        const list = await fetchTickers(markets, nameMap);
+        // 점검 중 빈 응답이 정상(200)으로 오는 경우도 실패로 본다. 마지막 정상 가격은 지우지 않는다.
+        if (list.length === 0) throw new Error("빈 시세 응답");
         if (cancelled) return;
-        setIsOffline(false);
+        setLastLiveAt(Date.now());
+        setFailingSince(null);
         const changed: Record<string, Flash> = {};
         for (const t of list) {
           const before = lastPricesRef.current[t.market];
@@ -256,9 +276,10 @@ export default function CoinPriceBoard() {
           lastPricesRef.current[t.market] = t.price;
         }
         if (Object.keys(changed).length > 0) setFlashes((f) => ({ ...f, ...changed }));
-        setTickers(Object.fromEntries(list.map((t) => [t.market, t])));
+        // 일부 코인만 온 경우에도 빠진 코인의 마지막 가격은 남겨 둔다.
+        setTickers((prev) => ({ ...prev, ...Object.fromEntries(list.map((t) => [t.market, t])) }));
       } catch {
-        if (!cancelled) setIsOffline(true);
+        if (!cancelled) setFailingSince((prev) => prev ?? Date.now());
       }
     };
     load();
@@ -368,11 +389,15 @@ export default function CoinPriceBoard() {
 
           {/* 오른쪽: 날짜·시간·로고, 교대로 바뀌는 코인 목록 */}
           <div className="flex min-w-0 flex-1 flex-col gap-3">
-            <BrandClock now={now} isOffline={isOffline} skin={config.skin} />
+            <BrandClock now={now} skin={config.skin} />
             <div className="flex h-12 shrink-0 items-center gap-2">
               {availableModes.map((m) => (
                 <ListTab key={m.mode} active={m.mode === current.mode} label={m.label} />
               ))}
+              {/* 탭 줄 오른쪽 끝: 실시간 시세면 초록 LIVE, 연결이 끊기거나 점검 중이면 회색 점검중 */}
+              <span className="ml-auto">
+                <ConnectionBadge state={connection} />
+              </span>
             </div>
             <div key={current.mode} className="list-fade-in flex min-h-0 flex-1 flex-col gap-2">
               {current.items.map(({ market, listedAt }, i) => (
@@ -391,6 +416,9 @@ export default function CoinPriceBoard() {
         </div>
 
         <PressTicker items={sortPressByDate(config.press)} />
+
+        {/* 1분 넘게 시세를 못 받으면 메인 차트 위에 점검 안내를 크게 띄운다 */}
+        {showMaintenanceNotice && <MaintenanceNotice lastLiveAt={lastLiveAt} />}
 
         {/* 비트코인 카드처럼 시세판 전체를 두르는 오렌지색 테두리 (화면 끝이라 빛은 안쪽으로) */}
         <div
@@ -632,7 +660,7 @@ const SKIN_LOGOS: Record<BoardSkin, { src: string; width: number; height: number
   christmas: { src: "/bithumb-logo-christmas.webp", width: 1981, height: 793 },
 };
 
-function BrandClock({ now, isOffline, skin }: { now: number; isOffline: boolean; skin: BoardSkin }) {
+function BrandClock({ now, skin }: { now: number; skin: BoardSkin }) {
   const logo = SKIN_LOGOS[skin];
   const date = new Date(now);
   const hasTime = now > 0; // 서버 렌더링 중에는 시각을 비워 둔다
@@ -666,13 +694,55 @@ function BrandClock({ now, isOffline, skin }: { now: number; isOffline: boolean;
         className="h-32 w-auto"
       />
       <div className="flex flex-col items-end gap-2">
-        <span className="text-[28px] text-slate-400">
-          {isOffline && <span className="mr-2 text-[#f75467]">● 시세 연결 재시도 중</span>}
-          {dateText}
-        </span>
+        <span className="text-[28px] text-slate-400">{dateText}</span>
         <span className="font-mono text-[72px] font-bold leading-none">{timeText}</span>
       </div>
     </div>
+  );
+}
+
+// 점검 안내: 손님이 멈춘 가격을 현재가로 오해하지 않도록 몇 시 기준 시세인지 함께 알린다.
+function MaintenanceNotice({ lastLiveAt }: { lastLiveAt: number | null }) {
+  const lastTime =
+    lastLiveAt === null
+      ? null
+      : new Date(lastLiveAt).toLocaleTimeString("ko-KR", {
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+          timeZone: "Asia/Seoul",
+        });
+  return (
+    <div className="pointer-events-none absolute left-4 top-[200px] z-30 flex w-[1150px] justify-center">
+      <div className="flex flex-col items-center gap-3 rounded-2xl border-2 border-slate-500/70 bg-[#0b0b0d]/90 px-12 py-7 text-center shadow-[0_10px_40px_rgba(0,0,0,0.7)]">
+        <span className="flex items-center gap-3 text-[40px] font-bold text-slate-200">
+          <span className="h-4 w-4 rounded-full bg-slate-400" />
+          빗썸 시세 서비스 점검 중
+        </span>
+        <span className="text-[26px] text-slate-400">
+          {lastTime
+            ? `표시된 시세는 ${lastTime} 기준입니다 · 연결되면 자동으로 다시 표시됩니다`
+            : "시세를 아직 불러오지 못했습니다 · 연결되면 자동으로 표시됩니다"}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function ConnectionBadge({ state }: { state: ConnectionState }) {
+  const isLive = state !== "down";
+  return (
+    <span
+      // 첫 연결 전에는 자리만 잡아 두고 숨겨서, 상태가 나타날 때 로고·시계 위치가 흔들리지 않게 한다
+      className={`flex items-center gap-2 rounded-full border-2 px-4 py-1.5 text-[24px] font-bold leading-none ${
+        state === "connecting" ? "invisible" : ""
+      } ${isLive ? "border-[#22c55e]/60 bg-[#22c55e]/15 text-[#4ade80]" : "border-slate-500/60 bg-slate-500/15 text-slate-400"}`}
+    >
+      <span
+        className={`h-3 w-3 rounded-full ${isLive ? "animate-pulse bg-[#4ade80] shadow-[0_0_10px_#4ade80]" : "bg-slate-500"}`}
+      />
+      {isLive ? "LIVE" : "점검중"}
+    </span>
   );
 }
 
