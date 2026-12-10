@@ -417,7 +417,7 @@ export default function CoinPriceBoard() {
 
         <PressTicker items={sortPressByDate(config.press)} />
 
-        {/* 1분 넘게 시세를 못 받으면 메인 차트 위에 점검 안내를 크게 띄운다 */}
+        {/* 1분 넘게 시세를 못 받으면 메인 차트 위에 몇 시 기준 시세인지 작게 알린다 */}
         {showMaintenanceNotice && <MaintenanceNotice lastLiveAt={lastLiveAt} />}
 
         {/* 비트코인 카드처럼 시세판 전체를 두르는 오렌지색 테두리 (화면 끝이라 빛은 안쪽으로) */}
@@ -712,19 +712,13 @@ function MaintenanceNotice({ lastLiveAt }: { lastLiveAt: number | null }) {
           hour12: false,
           timeZone: "Asia/Seoul",
         });
+  // 차트를 가리지 않도록 메인 차트 오른쪽 위(고·저 표시 아래)에 한 줄로 작게 띄운다.
   return (
-    <div className="pointer-events-none absolute left-4 top-[200px] z-30 flex w-[1150px] justify-center">
-      <div className="flex flex-col items-center gap-3 rounded-2xl border-2 border-slate-500/70 bg-[#0b0b0d]/90 px-12 py-7 text-center shadow-[0_10px_40px_rgba(0,0,0,0.7)]">
-        <span className="flex items-center gap-3 text-[40px] font-bold text-slate-200">
-          <span className="h-4 w-4 rounded-full bg-slate-400" />
-          빗썸 시세 서비스 점검 중
-        </span>
-        <span className="text-[26px] text-slate-400">
-          {lastTime
-            ? `표시된 시세는 ${lastTime} 기준입니다 · 연결되면 자동으로 다시 표시됩니다`
-            : "시세를 아직 불러오지 못했습니다 · 연결되면 자동으로 표시됩니다"}
-        </span>
-      </div>
+    <div className="pointer-events-none absolute left-4 top-[172px] z-30 flex w-[1150px] justify-end pr-8">
+      <span className="flex items-center gap-2 rounded-full border border-slate-500/60 bg-[#0b0b0d]/85 px-4 py-1.5 text-[20px] text-slate-300">
+        <span className="h-2.5 w-2.5 rounded-full bg-slate-400" />
+        {lastTime ? `빗썸 점검 중 · ${lastTime} 기준 시세` : "빗썸 점검 중 · 시세를 아직 불러오지 못했습니다"}
+      </span>
     </div>
   );
 }
