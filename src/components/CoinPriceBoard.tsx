@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
+import { Noto_Sans_KR } from "next/font/google";
 import CandleChart from "@/components/CandleChart";
 import ChristmasLights from "@/components/ChristmasLights";
 import CoinIcon from "@/components/CoinIcon";
@@ -572,16 +573,24 @@ function ChartCoinCard({
   const symbol = market.replace("KRW-", "");
   return (
     <div className="flex min-h-0 flex-col rounded-2xl bg-[#141416] px-4 pb-2 pt-3">
-      <div className="flex items-center gap-2">
-        <CoinIcon symbol={symbol} size={30} icons={icons} />
-        <span className="truncate text-2xl font-bold">{ticker?.koreanName ?? symbol}</span>
-        <span className="shrink-0 text-lg text-slate-400">{symbol}</span>
+      {/* 윗줄: 코인명 | 등락 금액, 아랫줄: 현재가 | 등락률 (비트코인 카드처럼 금액과 % 를 함께 보여 준다) */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <CoinIcon symbol={symbol} size={30} icons={icons} />
+          <span className="truncate text-2xl font-bold">{ticker?.koreanName ?? symbol}</span>
+          <span className="shrink-0 text-lg text-slate-400">{symbol}</span>
+        </div>
+        {ticker && (
+          <span className={`shrink-0 text-2xl font-semibold ${changeColor(ticker.changeRate)}`}>
+            {changeArrow(ticker.changeRate)} {formatSignedPrice(ticker.changePrice)}원
+          </span>
+        )}
       </div>
       <div className="mt-1 flex items-baseline justify-between gap-2">
         <FlashPrice ticker={ticker} flash={flash} className="text-[32px] font-bold" />
         {ticker && (
-          <span className={`text-2xl font-semibold ${changeColor(ticker.changeRate)}`}>
-            {changeArrow(ticker.changeRate)} {formatChangeRate(ticker.changeRate)}
+          <span className={`shrink-0 text-2xl font-semibold ${changeColor(ticker.changeRate)}`}>
+            ({formatChangeRate(ticker.changeRate)})
           </span>
         )}
       </div>
@@ -626,7 +635,8 @@ function ListCoinRow({
         {rank !== undefined && (
           <span className="w-8 shrink-0 text-center text-[28px] font-bold text-[#ff9a52]">{rank}</span>
         )}
-        <div className="flex min-w-0 flex-col">
+        {/* 코인명과 현재가가 붙어 보이지 않도록 두 줄 사이를 띄운다 */}
+        <div className="flex min-w-0 flex-col gap-2">
           <div className="flex items-center gap-2">
             <CoinIcon symbol={symbol} size={28} icons={icons} />
             <span className="truncate text-2xl font-bold">{ticker?.koreanName ?? symbol}</span>
@@ -641,10 +651,9 @@ function ListCoinRow({
         </div>
       </div>
       {ticker && (
-        <div className="flex shrink-0 flex-col items-end gap-1">
-          <span className={`text-2xl font-semibold ${changeColor(ticker.changeRate)}`}>
-            {changeArrow(ticker.changeRate)} {formatChangeRate(ticker.changeRate)}
-          </span>
+        <div className="flex shrink-0 flex-col items-end gap-2">
+          {/* 비트코인처럼 등락 금액과 등락률을 함께 표시 */}
+          <ChangeText ticker={ticker} className="text-2xl font-semibold" />
           <span className="text-lg text-slate-400">
             고 {formatKrwPrice(ticker.high)} | 저 {formatKrwPrice(ticker.low)}
           </span>
@@ -660,26 +669,31 @@ const SKIN_LOGOS: Record<BoardSkin, { src: string; width: number; height: number
   christmas: { src: "/bithumb-logo-christmas.webp", width: 1981, height: 793 },
 };
 
+// 날짜·시간 전용 글꼴: 기본 고정폭 글꼴은 디스플레이 기기마다 다르게 보이고 가독성이 떨어져 굵은 한글 고딕체로 통일한다.
+const clockFont = Noto_Sans_KR({ subsets: ["latin"], weight: ["500", "800"], display: "swap" });
+
+const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
+const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
+
+// 기기·브라우저의 지역 설정에 따라 표기가 달라지지 않도록 한국 시각을 직접 계산해 만든다.
+// 예: "12월 11일 금요일", "09:25 AM"
+function formatKstClock(now: number): { dateText: string; timeText: string; ampm: string } {
+  const kst = new Date(now + KST_OFFSET_MS);
+  const hour = kst.getUTCHours();
+  const hour12 = hour % 12 === 0 ? 12 : hour % 12;
+  return {
+    dateText: `${kst.getUTCMonth() + 1}월 ${kst.getUTCDate()}일 ${WEEKDAYS[kst.getUTCDay()]}요일`,
+    timeText: `${String(hour12).padStart(2, "0")}:${String(kst.getUTCMinutes()).padStart(2, "0")}`,
+    ampm: hour < 12 ? "AM" : "PM",
+  };
+}
+
 function BrandClock({ now, skin }: { now: number; skin: BoardSkin }) {
   const logo = SKIN_LOGOS[skin];
-  const date = new Date(now);
   const hasTime = now > 0; // 서버 렌더링 중에는 시각을 비워 둔다
-  const dateText = !hasTime
-    ? ""
-    : date.toLocaleDateString("ko-KR", {
-        month: "2-digit",
-        day: "2-digit",
-        weekday: "long",
-        timeZone: "Asia/Seoul",
-      });
-  const timeText = !hasTime
-    ? "--:--"
-    : date.toLocaleTimeString("ko-KR", {
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: false,
-        timeZone: "Asia/Seoul",
-      });
+  const { dateText, timeText, ampm } = hasTime
+    ? formatKstClock(now)
+    : { dateText: "", timeText: "--:--", ampm: "" };
 
   return (
     <div className="flex h-[200px] shrink-0 items-center justify-between rounded-2xl bg-[#141416] px-8">
@@ -693,9 +707,13 @@ function BrandClock({ now, skin }: { now: number; skin: BoardSkin }) {
         priority
         className="h-32 w-auto"
       />
-      <div className="flex flex-col items-end gap-2">
-        <span className="text-[28px] text-slate-400">{dateText}</span>
-        <span className="font-mono text-[72px] font-bold leading-none">{timeText}</span>
+      <div className={`${clockFont.className} flex flex-col items-end gap-1`}>
+        <span className="text-[30px] font-medium text-slate-300">{dateText}</span>
+        {/* 숫자 폭을 고정(tabular-nums)해 시각이 바뀔 때 글자가 좌우로 흔들리지 않게 한다 */}
+        <span className="flex items-baseline gap-3 leading-none">
+          <span className="text-[76px] font-extrabold tabular-nums tracking-tight">{timeText}</span>
+          <span className="text-[34px] font-extrabold text-slate-300">{ampm}</span>
+        </span>
       </div>
     </div>
   );
