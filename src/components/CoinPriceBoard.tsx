@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
-import { Noto_Sans_KR } from "next/font/google";
 import CandleChart from "@/components/CandleChart";
 import ChristmasLights from "@/components/ChristmasLights";
 import CoinIcon from "@/components/CoinIcon";
@@ -669,8 +668,10 @@ const SKIN_LOGOS: Record<BoardSkin, { src: string; width: number; height: number
   christmas: { src: "/bithumb-logo-christmas.webp", width: 1981, height: 793 },
 };
 
-// 날짜·시간 전용 글꼴: 기본 고정폭 글꼴은 디스플레이 기기마다 다르게 보이고 가독성이 떨어져 굵은 한글 고딕체로 통일한다.
-const clockFont = Noto_Sans_KR({ subsets: ["latin"], weight: ["500", "800"], display: "swap" });
+// 날짜·시간 전용 글꼴: 고정폭 글꼴은 가독성이 떨어져 굵은 한글 고딕체로 바꾼다.
+// 빌드 때 외부(Google Fonts)에서 내려받지 않도록 기기에 설치된 시스템 글꼴을 순서대로 쓴다.
+const CLOCK_FONT =
+  "font-[Pretendard,'Malgun_Gothic','Apple_SD_Gothic_Neo','Noto_Sans_KR',Arial,sans-serif]";
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
@@ -707,7 +708,7 @@ function BrandClock({ now, skin }: { now: number; skin: BoardSkin }) {
         priority
         className="h-32 w-auto"
       />
-      <div className={`${clockFont.className} flex flex-col items-end gap-1`}>
+      <div className={`${CLOCK_FONT} flex flex-col items-end gap-1`}>
         <span className="text-[30px] font-medium text-slate-300">{dateText}</span>
         {/* 숫자 폭을 고정(tabular-nums)해 시각이 바뀔 때 글자가 좌우로 흔들리지 않게 한다 */}
         <span className="flex items-baseline gap-3 leading-none">
