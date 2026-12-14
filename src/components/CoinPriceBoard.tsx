@@ -668,7 +668,7 @@ function ListCoinRow({
 const SKIN_LOGOS: Record<BoardSkin, { src: string; width: number; height: number; className: string }> = {
   default: { src: "/bithumb-logo-dark-bg.webp", width: 2000, height: 802, className: "h-32" },
   christmas: { src: "/bithumb-logo-christmas.webp", width: 1981, height: 793, className: "h-32" },
-  newyear2027: { src: "/bithumb-logo-newyear-2027.webp", width: 2200, height: 1192, className: "h-[190px]" },
+  newyear2027: { src: "/bithumb-logo-newyear-2027.webp", width: 2220, height: 1222, className: "h-[195px]" },
 };
 
 // 스킨별 테두리 전구 (없으면 전구 장식 없음): 전구 색 목록과 전선 색
