@@ -1,7 +1,7 @@
 // 서버 전용: 관리자 비밀번호 확인.
 // 비밀번호는 코드(공개 GitHub 저장소)나 브라우저로 내려가는 JS에 넣지 않고,
 // 서버 환경변수 ADMIN_PASSWORD 에만 둔다. 이 파일은 API 라우트에서만 import 한다.
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 
 // 틀렸을 때 바로 응답하지 않고 잠깐 기다려, 비밀번호를 연달아 대입해 보는 시도를 느리게 만든다.
@@ -28,4 +28,26 @@ export async function rejectIfNotAdmin(pin: unknown): Promise<NextResponse | nul
 
   await new Promise((resolve) => setTimeout(resolve, WRONG_PASSWORD_DELAY_MS));
   return NextResponse.json({ error: "비밀번호가 올바르지 않습니다." }, { status: 401 });
+}
+
+// ── 코인시세 현황판 화면 접근 ─────────────────────────────────────────
+// 현황판 화면도 비밀번호를 한 번 입력해야 열린다. 디스플레이 PC는 매일 04:00에
+// 자동 새로고침되므로, 입력에 성공한 기기에는 쿠키를 남겨 다시 묻지 않는다.
+export const COIN_BOARD_ACCESS_COOKIE = "coinboard_access";
+// 쿠키 유지 기간: 1년 (비밀번호를 바꾸면 기존 쿠키는 자동으로 무효가 된다)
+export const COIN_BOARD_ACCESS_MAX_AGE = 60 * 60 * 24 * 365;
+
+// 쿠키에 넣을 값: 비밀번호 자체가 아니라 비밀번호로 서명한 고정 문자열이다.
+// 비밀번호가 바뀌면 값도 바뀌므로 예전 기기는 다시 비밀번호를 입력해야 한다.
+export function coinBoardAccessToken(): string | null {
+  const secret = process.env.ADMIN_PASSWORD;
+  if (!secret) return null;
+  return createHmac("sha256", secret).update("coin-board-view").digest("hex");
+}
+
+// 쿠키 값이 올바른 접근 토큰인지 확인한다.
+export function hasCoinBoardAccess(cookieValue: string | undefined): boolean {
+  const expected = coinBoardAccessToken();
+  if (!expected || !cookieValue) return false;
+  return timingSafeEqual(sha256(cookieValue), sha256(expected));
 }
