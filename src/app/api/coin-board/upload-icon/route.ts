@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { SETTINGS_PIN } from "@/lib/auth";
+import { rejectIfNotAdmin } from "@/lib/auth";
 
 // 심볼은 영문 대문자·숫자만 허용해 저장 경로를 안전하게 만든다.
 const SYMBOL_PATTERN = /^[A-Z0-9]{1,15}$/;
@@ -12,9 +12,8 @@ export async function POST(request: Request) {
     const symbol = formData.get("symbol");
     const file = formData.get("file");
 
-    if (pin !== SETTINGS_PIN) {
-      return NextResponse.json({ error: "비밀번호가 올바르지 않습니다." }, { status: 401 });
-    }
+    const denied = await rejectIfNotAdmin(pin);
+    if (denied) return denied;
 
     if (typeof symbol !== "string" || !SYMBOL_PATTERN.test(symbol) || !(file instanceof File)) {
       return NextResponse.json({ error: "잘못된 요청입니다." }, { status: 400 });

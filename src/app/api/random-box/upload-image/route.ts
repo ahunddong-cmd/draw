@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { SETTINGS_PIN } from "@/lib/auth";
+import { rejectIfNotAdmin } from "@/lib/auth";
 import type { RandomBoxPrize } from "@/lib/random-box";
 
 // "prize-<id>" 형태만 허용한다.
@@ -13,9 +13,8 @@ export async function POST(request: Request) {
     const type = formData.get("type");
     const file = formData.get("file");
 
-    if (pin !== SETTINGS_PIN) {
-      return NextResponse.json({ error: "비밀번호가 올바르지 않습니다." }, { status: 401 });
-    }
+    const denied = await rejectIfNotAdmin(pin);
+    if (denied) return denied;
 
     const match = typeof type === "string" ? TYPE_PATTERN.exec(type) : null;
     if (!match || !(file instanceof File)) {

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { rankLabel, type BoardCell, type Tier } from "@/lib/lottery";
-import { SETTINGS_PIN } from "@/lib/auth";
+import { verifyAdminPin } from "@/lib/admin-client";
 import { playFireworkSound, preloadCelebrationSounds } from "@/lib/sound";
 import ResultModal from "@/components/ResultModal";
 import PinModal from "@/components/PinModal";
@@ -37,6 +37,7 @@ export default function LotteryBoard({
   const [pendingCell, setPendingCell] = useState<BoardCell | null>(null);
   const [showPinModal, setShowPinModal] = useState(false);
   const [pinError, setPinError] = useState<string | null>(null);
+  const [isCheckingPin, setIsCheckingPin] = useState(false);
   const [showDetail, setShowDetail] = useState(false);
   const remaining = board.filter((cell) => !cell.revealed).length;
   const finished = remaining === 0;
@@ -46,14 +47,18 @@ export default function LotteryBoard({
     preloadCelebrationSounds();
   }, []);
 
-  function handlePinSubmit(pin: string) {
-    if (pin === SETTINGS_PIN) {
-      setShowPinModal(false);
-      setPinError(null);
-      onReset();
-    } else {
-      setPinError("비밀번호가 올바르지 않습니다");
+  // 비밀번호는 브라우저에 두지 않고 서버에 맞는지 물어본다.
+  async function handlePinSubmit(pin: string) {
+    setIsCheckingPin(true);
+    const error = await verifyAdminPin(pin);
+    setIsCheckingPin(false);
+    if (error) {
+      setPinError(error);
+      return;
     }
+    setShowPinModal(false);
+    setPinError(null);
+    onReset();
   }
 
   function handleCellClick(cell: BoardCell) {
@@ -201,6 +206,7 @@ export default function LotteryBoard({
         {showPinModal && (
           <PinModal
             onSubmit={handlePinSubmit}
+            isSubmitting={isCheckingPin}
             onCancel={() => {
               setShowPinModal(false);
               setPinError(null);

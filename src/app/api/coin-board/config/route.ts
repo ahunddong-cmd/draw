@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { SETTINGS_PIN } from "@/lib/auth";
+import { rejectIfNotAdmin } from "@/lib/auth";
 import { DEFAULT_BOARD_CONFIG, normalizeBoardConfig } from "@/lib/coin-board";
 
 // 시세판 코인 구성은 DB 테이블을 새로 만들지 않고, 기존 lottery-assets 버킷에 JSON 파일로 보관한다.
@@ -28,9 +28,8 @@ export async function POST(request: Request) {
   try {
     const { pin, config } = (await request.json()) as { pin: string; config: unknown };
 
-    if (pin !== SETTINGS_PIN) {
-      return NextResponse.json({ error: "비밀번호가 올바르지 않습니다." }, { status: 401 });
-    }
+    const denied = await rejectIfNotAdmin(pin);
+    if (denied) return denied;
 
     // 형식이 틀린 값은 기본값으로 바뀌므로, 요청과 정리 결과가 다르면 잘못된 요청으로 본다.
     const cleaned = normalizeBoardConfig(config);

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { SETTINGS_PIN } from "@/lib/auth";
+import { rejectIfNotAdmin } from "@/lib/auth";
 import type { RandomBoxSettings } from "@/lib/random-box";
 
 export async function GET() {
@@ -39,9 +39,8 @@ export async function POST(request: Request) {
     const body = await request.json();
     const { pin, settings } = body as { pin: string; settings: RandomBoxSettings };
 
-    if (pin !== SETTINGS_PIN) {
-      return NextResponse.json({ error: "비밀번호가 올바르지 않습니다." }, { status: 401 });
-    }
+    const denied = await rejectIfNotAdmin(pin);
+    if (denied) return denied;
 
     // 클라이언트 쪽 검증을 신뢰하지 않고 서버에서도 최소한의 형태를 확인한다.
     if (typeof settings?.boxCount !== "number" || !Array.isArray(settings?.prizes)) {

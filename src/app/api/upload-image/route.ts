@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import sharp from "sharp";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { SETTINGS_PIN } from "@/lib/auth";
+import { rejectIfNotAdmin } from "@/lib/auth";
 import { MAX_TIERS, type Tier } from "@/lib/lottery";
 
 const SIMPLE_TYPES = new Set(["qr", "prize", "board-bg"]);
@@ -134,9 +134,8 @@ export async function POST(request: Request) {
     const type = formData.get("type");
     const file = formData.get("file");
 
-    if (pin !== SETTINGS_PIN) {
-      return NextResponse.json({ error: "비밀번호가 올바르지 않습니다." }, { status: 401 });
-    }
+    const denied = await rejectIfNotAdmin(pin);
+    if (denied) return denied;
 
     const rank = typeof type === "string" ? parseRankType(type) : null;
     const isSimpleType = typeof type === "string" && SIMPLE_TYPES.has(type);

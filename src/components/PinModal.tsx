@@ -32,7 +32,12 @@ export default function PinModal({ onSubmit, onCancel, error, isSubmitting }: Pr
         <p className="text-sm text-slate-400">관리자 비밀번호를 입력하세요.</p>
         <input
           type="password"
-          inputMode="numeric"
+          // 비밀번호에 영문·특수문자가 들어가므로 숫자 키패드가 아닌 일반 키보드를 띄우고,
+          // 태블릿에서 첫 글자가 자동으로 대문자로 바뀌지 않게 한다.
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          autoComplete="off"
           autoFocus
           value={pin}
           onChange={(e) => setPin(e.target.value)}

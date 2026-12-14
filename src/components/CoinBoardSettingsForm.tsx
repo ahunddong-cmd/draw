@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import PinModal from "@/components/PinModal";
+import { verifyAdminPin } from "@/lib/admin-client";
 import CoinIcon from "@/components/CoinIcon";
 import {
   BOARD_SKINS,
@@ -23,6 +24,8 @@ type MarketOption = { market: string; label: string };
 // 코드 수정·배포 없이 바꿀 수 있고, 켜져 있는 시세판에는 5분 안에 반영된다.
 export default function CoinBoardSettingsForm() {
   const [pin, setPin] = useState<string | null>(null);
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [isCheckingPin, setIsCheckingPin] = useState(false);
   const [config, setConfig] = useState<BoardConfig>(DEFAULT_BOARD_CONFIG);
   const [options, setOptions] = useState<MarketOption[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -131,9 +134,28 @@ export default function CoinBoardSettingsForm() {
     }
   }
 
-  // PIN은 화면 진입 시 받아 두고, 실제 검증은 저장·업로드 때 서버가 한다.
+  // 화면 진입 시 서버에 비밀번호를 확인받고, 저장·업로드 때도 서버가 다시 확인한다.
+  async function handlePinSubmit(value: string) {
+    setIsCheckingPin(true);
+    const error = await verifyAdminPin(value);
+    setIsCheckingPin(false);
+    if (error) {
+      setPinError(error);
+      return;
+    }
+    setPinError(null);
+    setPin(value);
+  }
+
   if (!pin) {
-    return <PinModal onSubmit={(value) => setPin(value)} onCancel={() => window.history.back()} />;
+    return (
+      <PinModal
+        onSubmit={handlePinSubmit}
+        onCancel={() => window.history.back()}
+        error={pinError}
+        isSubmitting={isCheckingPin}
+      />
+    );
   }
 
   const selectClass =

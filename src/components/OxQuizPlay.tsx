@@ -8,7 +8,7 @@ import {
   type Question,
   type RewardTier,
 } from "@/lib/ox-quiz";
-import { SETTINGS_PIN } from "@/lib/auth";
+import { verifyAdminPin } from "@/lib/admin-client";
 import PinModal from "@/components/PinModal";
 import Fireworks from "@/components/Fireworks";
 import { playOxQuizSound, preloadOxQuizSounds } from "@/lib/sound";
@@ -42,6 +42,7 @@ export default function OxQuizPlay({ questions, rewardEnabled, onReset, onSettin
 
   const [showPinModal, setShowPinModal] = useState(false);
   const [pinError, setPinError] = useState<string | null>(null);
+  const [isCheckingPin, setIsCheckingPin] = useState(false);
 
   useEffect(() => {
     // 재생 지연 없이 내보내기 위해 카운트다운/정답/오답 효과음을 화면 진입 시 미리 불러와둔다.
@@ -120,14 +121,18 @@ export default function OxQuizPlay({ questions, rewardEnabled, onReset, onSettin
     setRewardResult(undefined);
   }
 
-  function handlePinSubmit(pin: string) {
-    if (pin === SETTINGS_PIN) {
-      setShowPinModal(false);
-      setPinError(null);
-      onReset();
-    } else {
-      setPinError("비밀번호가 올바르지 않습니다");
+  // 비밀번호는 브라우저에 두지 않고 서버에 맞는지 물어본다.
+  async function handlePinSubmit(pin: string) {
+    setIsCheckingPin(true);
+    const error = await verifyAdminPin(pin);
+    setIsCheckingPin(false);
+    if (error) {
+      setPinError(error);
+      return;
     }
+    setShowPinModal(false);
+    setPinError(null);
+    onReset();
   }
 
   const isCorrect = currentQuestion && selectedAnswer === currentQuestion.correctAnswer;
@@ -302,6 +307,7 @@ export default function OxQuizPlay({ questions, rewardEnabled, onReset, onSettin
       {showPinModal && (
         <PinModal
           onSubmit={handlePinSubmit}
+          isSubmitting={isCheckingPin}
           onCancel={() => {
             setShowPinModal(false);
             setPinError(null);

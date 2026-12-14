@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { SETTINGS_PIN } from "@/lib/auth";
+import { verifyAdminPin } from "@/lib/admin-client";
 import type { RandomBoxCell, RandomBoxPrize } from "@/lib/random-box";
 import GiftBoxRevealModal from "@/components/GiftBoxRevealModal";
 import RandomBoxResultModal from "@/components/RandomBoxResultModal";
@@ -19,18 +19,23 @@ export default function RandomBoxPlay({ board, prizes, onReveal, onReset }: Prop
   const [activeCell, setActiveCell] = useState<RandomBoxCell | null>(null);
   const [showPinModal, setShowPinModal] = useState(false);
   const [pinError, setPinError] = useState<string | null>(null);
+  const [isCheckingPin, setIsCheckingPin] = useState(false);
 
   const remaining = board.filter((cell) => !cell.revealed).length;
   const finished = remaining === 0;
 
-  function handlePinSubmit(pin: string) {
-    if (pin === SETTINGS_PIN) {
-      setShowPinModal(false);
-      setPinError(null);
-      onReset();
-    } else {
-      setPinError("비밀번호가 올바르지 않습니다");
+  // 비밀번호는 브라우저에 두지 않고 서버에 맞는지 물어본다.
+  async function handlePinSubmit(pin: string) {
+    setIsCheckingPin(true);
+    const error = await verifyAdminPin(pin);
+    setIsCheckingPin(false);
+    if (error) {
+      setPinError(error);
+      return;
     }
+    setShowPinModal(false);
+    setPinError(null);
+    onReset();
   }
 
   function handleBoxClick(cell: RandomBoxCell) {
@@ -125,6 +130,7 @@ export default function RandomBoxPlay({ board, prizes, onReveal, onReset }: Prop
       {showPinModal && (
         <PinModal
           onSubmit={handlePinSubmit}
+          isSubmitting={isCheckingPin}
           onCancel={() => {
             setShowPinModal(false);
             setPinError(null);
