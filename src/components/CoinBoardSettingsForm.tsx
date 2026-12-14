@@ -188,7 +188,7 @@ export default function CoinBoardSettingsForm() {
         <>
           <section className="flex flex-col gap-3 rounded-2xl border border-orange-500/20 bg-[#1f140a]/60 p-5">
             <h2 className="font-semibold text-orange-400">화면 스킨</h2>
-            <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="화면 스킨">
+            <div className="grid gap-3 sm:grid-cols-3" role="radiogroup" aria-label="화면 스킨">
               {BOARD_SKINS.map((skin) => {
                 const selected = config.skin === skin.value;
                 return (

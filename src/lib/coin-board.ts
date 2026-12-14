@@ -15,13 +15,16 @@ export type BoardConfig = {
   listCoins: string[]; // 7개
   icons: Record<string, string>; // 심볼 → 운영자가 올린 아이콘 URL (빗썸 기본 아이콘이 없는 코인용)
   press: PressItem[]; // 하단 흐름띠에 보여줄 빗썸 보도자료 (운영자가 직접 입력, 최대 8개)
-  skin: BoardSkin; // 화면 스킨 (기본 / 크리스마스)
+  skin: BoardSkin; // 화면 스킨 (기본 / 크리스마스 / 2027 새해)
 };
 
 // ───────── 화면 스킨 ─────────
-// 기본: 빗썸 기본 로고, 장식 없음 / 크리스마스: 산타 모자 로고 + 테두리 트리 전구
+// 기본: 빗썸 기본 로고, 장식 없음
+// 크리스마스: 산타 모자 로고 + 테두리 색색 트리 전구
+// 2027 새해(양의 해): 양머리 모자 로고 + 테두리 흰색 전구
 
-export type BoardSkin = "default" | "christmas";
+export type BoardSkin = "default" | "christmas" | "newyear2027";
+const SKIN_VALUES: BoardSkin[] = ["default", "christmas", "newyear2027"];
 
 export const BOARD_SKINS: { value: BoardSkin; label: string; description: string; logo: string }[] = [
   { value: "default", label: "기본 스킨", description: "빗썸 기본 로고, 장식 없음", logo: "/bithumb-logo-dark-bg.webp" },
@@ -30,6 +33,12 @@ export const BOARD_SKINS: { value: BoardSkin; label: string; description: string
     label: "크리스마스 스킨",
     description: "산타 모자 로고 + 화면 테두리 트리 전구",
     logo: "/bithumb-logo-christmas.webp",
+  },
+  {
+    value: "newyear2027",
+    label: "2027 새해 스킨",
+    description: "양머리 모자 로고 + 화면 테두리 흰색 전구",
+    logo: "/bithumb-logo-newyear-2027.webp",
   },
 ];
 
@@ -127,7 +136,7 @@ export function normalizeBoardConfig(raw: unknown): BoardConfig {
     listCoins: pickList(value.listCoins, LIST_COIN_COUNT, DEFAULT_BOARD_CONFIG.listCoins),
     icons,
     press: normalizePress(value.press),
-    skin: value.skin === "christmas" ? "christmas" : "default",
+    skin: SKIN_VALUES.includes(value.skin as BoardSkin) ? (value.skin as BoardSkin) : "default",
   };
 }
 

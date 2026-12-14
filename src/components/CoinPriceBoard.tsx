@@ -243,6 +243,7 @@ export default function CoinPriceBoard() {
   const connection: ConnectionState =
     failingFor >= OFFLINE_AFTER_MS ? "down" : lastLiveAt !== null ? "live" : "connecting";
   const showMaintenanceNotice = failingFor >= NOTICE_AFTER_MS;
+  const lights = SKIN_LIGHTS[config.skin]; // 스킨별 테두리 전구 (기본 스킨은 없음)
 
   // 1초마다 시세를 받을 마켓: 운영자 구성 코인 + 신규 상장 + 급등 TOP
   const tickerMarketsKey = [
@@ -427,7 +428,7 @@ export default function CoinPriceBoard() {
         />
 
         {/* 크리스마스 스킨일 때만 화면 테두리 전구 장식 */}
-        {config.skin === "christmas" && <ChristmasLights />}
+        {lights && <ChristmasLights colors={lights.colors} wire={lights.wire} />}
       </div>
     </div>
   );
@@ -662,10 +663,18 @@ function ListCoinRow({
   );
 }
 
-// 스킨별 오른쪽 위 로고 (둘 다 어두운 배경용 흰 글씨 로고)
-const SKIN_LOGOS: Record<BoardSkin, { src: string; width: number; height: number }> = {
-  default: { src: "/bithumb-logo-dark-bg.webp", width: 2000, height: 802 },
-  christmas: { src: "/bithumb-logo-christmas.webp", width: 1981, height: 793 },
+// 스킨별 오른쪽 위 로고 (모두 어두운 배경용 흰 글씨 로고)
+// 2027 새해 로고는 모자 자리만큼 위가 높은 이미지라, 글자 크기가 다른 스킨과 같아 보이도록 더 높게 그린다.
+const SKIN_LOGOS: Record<BoardSkin, { src: string; width: number; height: number; className: string }> = {
+  default: { src: "/bithumb-logo-dark-bg.webp", width: 2000, height: 802, className: "h-32" },
+  christmas: { src: "/bithumb-logo-christmas.webp", width: 1981, height: 793, className: "h-32" },
+  newyear2027: { src: "/bithumb-logo-newyear-2027.webp", width: 2110, height: 1142, className: "h-[182px]" },
+};
+
+// 스킨별 테두리 전구 (없으면 전구 장식 없음): 전구 색 목록과 전선 색
+const SKIN_LIGHTS: Partial<Record<BoardSkin, { colors: string[]; wire: string }>> = {
+  christmas: { colors: ["#ff3b3b", "#ffd23f", "#3bdc68", "#4da3ff", "#ff8a2a", "#ff5fd2"], wire: "#1f4d2b" },
+  newyear2027: { colors: ["#ffffff"], wire: "#6b7280" }, // 새해: 흰색 전구 + 은회색 전선
 };
 
 // 날짜·시간 전용 글꼴: 고정폭 글꼴은 가독성이 떨어져 굵은 한글 고딕체로 바꾼다.
@@ -706,7 +715,7 @@ function BrandClock({ now, skin }: { now: number; skin: BoardSkin }) {
         width={logo.width}
         height={logo.height}
         priority
-        className="h-32 w-auto"
+        className={`${logo.className} w-auto`}
       />
       <div className={`${CLOCK_FONT} flex flex-col items-end gap-1`}>
         <span className="text-[30px] font-medium text-slate-300">{dateText}</span>
